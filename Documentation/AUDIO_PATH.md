@@ -258,9 +258,11 @@ recovers automatically.
   cancellation in conferencing apps (Discord, Zoom, Teams, …) — the far end can
   hear themselves echoed. Bypass does **not** help (it still re-renders); only
   stopping the engine (tap destroyed → original output unmuted) or using
-  headphones restores AEC. Possible future mitigation: exclude communication
-  apps from the tap via `CATapDescription`'s process-exclusion list, or auto-pause
-  the engine when a capture session is active.
+  headphones restores AEC. **Optional post-MVP mitigation (D-017)**: user-facing
+  app selection — exclude communication apps via
+  `CATapDescription`'s process-exclusion list, and/or include-only mode so only
+  chosen processes are tapped. Auto-pause when a capture session is active
+  remains an alternate idea.
 - A brief gap (not a glitch) is expected during device switch rebuilds; teardown now ramps to silence (~40 ms, Chunk 6.1) so stops and rebuilds don't click.
 
 ## Measured Characteristics

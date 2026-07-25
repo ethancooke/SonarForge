@@ -16,7 +16,7 @@
   <img src="Assets/sonar-wave-hero.png" alt="SonarForge showing the Sonar Wave preset — 16 EQ bands colored by frequency, warm bass to cool treble, over a live spectrum" width="820">
 </p>
 
-SonarForge sits in your Mac's audio path and shapes **everything you hear** — no per-app setup, no virtual devices to wrangle. It pairs a precise multi-band parametric EQ with a live spectrum analyzer and seamless [AutoEQ](https://github.com/jaakkopasanen/AutoEQ) headphone corrections, in a window that feels like it shipped with macOS.
+SonarForge sits in your Mac's audio path and shapes **everything you hear** by default — no virtual devices to wrangle. It pairs a precise multi-band parametric EQ with a live spectrum analyzer and seamless [AutoEQ](https://github.com/jaakkopasanen/AutoEQ) headphone corrections, in a window that feels like it shipped with macOS.
 
 > *Pictured: the built-in **Sonar Wave** preset — 16 bands drawn as a sine wave, each colored by where it sits in the spectrum (warm bass → cool treble).*
 
@@ -84,7 +84,9 @@ More depth in [Documentation/AUDIO_PATH.md](Documentation/AUDIO_PATH.md).
 
 ## Non-goals
 
-AU/plugin hosting · spatial/3D audio · per-app routing · convolution/FIR · any monetization.
+AU/plugin hosting · spatial/3D audio · convolution/FIR · any monetization.
+
+**Optional post-MVP** (not shipped): process-level **app selection** for Core Audio taps — exclude noisy apps (e.g. calls) or EQ only selected apps, still with a single shared EQ chain. True multi-profile per-app routing is not planned without a separate decision.
 
 ## Contributing
 

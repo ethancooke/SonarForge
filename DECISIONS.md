@@ -42,26 +42,29 @@ This document records major decisions, their rationale, and current status. It h
 - CATap has known limitations (some DRM-protected content, certain exclusive-mode apps, and AirPlay behavior may not be fully captured).
 - If Chunk 1.1 validation reveals fundamental gaps for the target use cases, a hybrid or driver fallback can be re-evaluated (high cost, low priority).
 
-**Status**: Primary path locked for MVP. See `ARCHITECTURE.md` (Audio Path section) and `Documentation/AUDIO_PATH.md` (as-built reference + validation record).
+**Status**: Primary path locked (shipped). See `ARCHITECTURE.md` (Audio Path section) and `Documentation/AUDIO_PATH.md` (as-built reference + validation record). Optional process-scoped taps (app selection) are D-017 and do not replace the system-wide default.
 
 **Attribution note**: Any third-party technique or open-source code that is used must be attributed clearly in code and in `NOTICE`.
 
 ---
 
-## D-003: Scope Discipline — Essentials Only
+## D-003: Scope Discipline — Essentials First (Post-MVP: Selective Expansion)
 
-**Date**: Project inception
+**Date**: Project inception (updated post-MVP 2026-07-24)
 
 **Decision**:
-- Strictly limit the initial version to the "Core Feature Scope (MVP)" listed in `VISION.md`.
-- Explicit non-goals (AU hosting, spatial audio, per-app routing, convolution/FIR, monetization, heavy visual chrome) are to be respected.
+- The initial version was strictly limited to the "Core Feature Scope (MVP)" in `VISION.md`. **That MVP is delivered** (see `STATE.md`).
+- Hard non-goals remain: AU hosting, spatial audio, convolution/FIR, monetization, heavy non-essential chrome.
+- **App selection for process taps** is no longer a hard non-goal; it is an **optional post-MVP direction** (D-017). Full per-app volume mixing / multi-profile routing stays deferred unless separately approved.
+- Prefer audio quality and stability over breadth. New large features still need a decision record and owner prioritization.
 
 **Rationale**:
 - The project positions itself as a focused, high-quality, maintainable open-source alternative rather than a feature-bloated one.
 - Audio quality and stability are non-negotiable; feature creep is the fastest way to compromise them.
 - Narrow scope makes it realistic for open-source contributors to keep the project healthy.
+- After MVP, selective optional features (especially those that reuse the existing CATap + single-chain architecture) can be considered without reopening hard non-goals.
 
-**Status**: Enforced. New feature requests outside this scope should be documented but not implemented in early phases unless the owner explicitly expands the vision.
+**Status**: Active (post-MVP). Hard non-goals enforced; optional directions listed in `VISION.md` / D-017 / `ARCHITECTURE.md`.
 
 ---
 
@@ -252,9 +255,36 @@ This document records major decisions, their rationale, and current status. It h
 
 ---
 
+## D-017: Optional Post-MVP — App Selection for Process Taps
+
+**Date**: 2026-07-24
+
+**Decision**:
+- The product remains **system-wide by default** (current global tap excluding only SonarForge).
+- **App selection** (which processes are tapped) is an **approved optional post-MVP feature**, not a hard non-goal and not currently scheduled work.
+- Preferred shapes when implemented (single shared EQ / spectrum path unless a later decision expands it):
+  1. **Exclusion list** — expand `stereoGlobalTapButExcludeProcesses` beyond own process (e.g. conferencing apps for AEC).
+  2. **Include-only** — `stereoMixdownOfProcesses` for a user-chosen set; untapped apps keep the normal hardware path.
+- **Not included** by this decision: multi-profile per-app EQ, a general volume mixer, or AU/hosting-style routing.
+
+**Rationale**:
+- Core Audio already supports process-scoped `CATapDescription`s on the project’s platform floor (macOS 14.2+); the engine’s private aggregate + single IOProc can stay as-is for exclude/include with one processing chain.
+- Exclusion is a direct mitigation for known call AEC breakage (`Documentation/AUDIO_PATH.md`).
+- Keeping multi-stream / per-app profiles out of this decision preserves scope discipline (D-003) while allowing a useful, bounded extension.
+
+**Implementation notes (when prioritized)**:
+- Discover processes via Core Audio process objects; persist by **bundle ID**; group helper processes under the user-facing app.
+- Rebuild the tap (existing control-queue tear-down / fade / recreate path) when the selected set or device changes.
+- Update `Documentation/AUDIO_PATH.md` with mute semantics, rebuild behavior, and measured impact.
+- UI: mode + app list; default remains system-wide for existing users.
+
+**Status**: Approved optional direction. **Not implemented.** See `ARCHITECTURE.md` § Future Directions, `VISION.md` § Optional post-MVP, `STATE.md` deferred extras.
+
+---
+
 ## How to Record New Decisions
 
-1. Add a new entry here with a sequential ID (D-007, etc.).
+1. Add a new entry here with a sequential ID (next free ID is **D-018**; D-015 was skipped).
 2. Update `AGENTS.md` if the decision affects handoff instructions.
 3. Update `ARCHITECTURE.md` or `DEVELOPMENT_PLAN.md` as appropriate.
 4. Add relevant comments in code.

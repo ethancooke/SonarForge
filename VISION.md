@@ -42,16 +42,26 @@ The application must include:
 
 ## Non-Goals / Explicitly Deferred
 
-Do not implement in the initial versions:
+Do not implement without a deliberate expansion of scope:
 
 - Audio Unit (AU) hosting or plugin chaining.
 - Spatial audio, 3D effects, or advanced DSP effects.
-- Per-application volume mixing or routing.
 - Convolution / FIR filtering (unless it becomes trivially easy later).
 - Heavy visual effects or non-essential UI chrome.
 - Any form of monetization or feature gating.
+- Full per-application volume mixing or multi-profile routing (different EQ per app).
 
 Keep the scope narrow so the project remains maintainable as open source.
+
+## Optional post-MVP (approved direction)
+
+**App selection for process taps** is an optional post-MVP feature, not a hard non-goal. The MVP shipped system-wide only; later work may add:
+
+- **Exclusion list** — system-wide EQ with selected processes left on the normal path (e.g. conferencing apps, for AEC).
+- **Include-only list** — only selected processes pass through SonarForge; others play normally.
+- Same shared parametric EQ / spectrum path unless a later decision allows true per-app profiles.
+
+See `DECISIONS.md` D-017 and `ARCHITECTURE.md` § Future Directions.
 
 ## Technical Constraints & Principles
 
@@ -71,4 +81,4 @@ Keep the scope narrow so the project remains maintainable as open source.
 
 ---
 
-**Note**: Later clarifications locked the platform to **macOS 14.2+ on Apple Silicon only** (see `DECISIONS.md` and `AGENTS.md`). The capture mechanism decision (Core Audio Taps as primary) is also recorded in the Decision Records.
+**Note**: Later clarifications locked the platform to **macOS 14.2+ on Apple Silicon only** (see `DECISIONS.md` and `AGENTS.md`). The capture mechanism decision (Core Audio Taps as primary) is also recorded in the Decision Records. The MVP core feature list above is **delivered**; optional post-MVP items (including app selection for process taps, D-017) are additive and do not change hard non-goals.

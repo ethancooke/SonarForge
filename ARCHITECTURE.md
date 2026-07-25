@@ -169,11 +169,28 @@ This document describes the high-level architecture, key technical decisions, mo
 - **CPU on older M1 under heavy band counts**: Limit max bands (e.g. 12–16) or provide CPU usage indicator. Profile early.
 - **Permission fatigue / support burden**: Excellent in-app guidance and troubleshooting view.
 
-## Future Directions (Post-MVP, Explicitly Out of Scope for Initial Releases)
+## Future Directions (Post-MVP)
+
+The MVP is delivered. The items below are **optional** and prioritized by demand — not active roadmap commitments.
+
+### App selection for process taps (approved optional; D-017)
+
+Default remains **system-wide** (`stereoGlobalTapButExcludeProcesses` with own process). When implemented:
+
+| Mode | API shape | Processing |
+|------|-----------|------------|
+| **Exclusion list** | Global tap + expanded exclude list (own PID + user apps) | One EQ chain (current) |
+| **Include-only** | `CATapDescription(stereoMixdownOfProcesses:)` | One EQ chain (current) |
+| **True per-app profiles** | Multiple taps / streams | Out of scope until a separate decision |
+
+**Work required**: process discovery (`kAudioHardwarePropertyProcessObjectList` / PID→process object), helper-process grouping (Chrome/Electron), persist selection by bundle ID, rebuild tap on process set / device change (existing control-queue tear-down path), UI for mode + app list. Mute semantics: include-only leaves untapped apps on the hardware path; exclusion is the natural fix for call AEC (see `Documentation/AUDIO_PATH.md`).
+
+Do **not** grow this into a full volume mixer without owner approval.
+
+### Other deferred ideas
 
 - Optional lightweight FIR / linear-phase modes (if user demand + easy implementation).
 - AUv3 hosting for users who want additional processing.
-- Per-process exclusion list or advanced tap configuration.
 - Export of measured response curves.
 - AppleScript / Shortcuts support.
 

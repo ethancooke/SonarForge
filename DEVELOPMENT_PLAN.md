@@ -271,12 +271,20 @@ All estimates are rough and assume a single experienced developer with occasiona
 
 ---
 
-## Phase 7: Post-MVP (Explicitly Deferred)
+## Phase 7: Post-MVP (Deferred / Optional)
+
+**Context**: Phases 0–6 MVP work is delivered (see `STATE.md`). Items below are not a commitment order.
+
+### Optional (approved direction — D-017)
+
+- **App selection for process taps**: exclusion list and/or include-only process sets via `CATapDescription`, keeping the single shared EQ path; system-wide default. See `ARCHITECTURE.md` § Future Directions.
+
+### Still deferred without a separate decision
 
 - Any form of AU hosting.
 - Spatial audio or advanced DSP.
 - FIR / linear phase modes (unless trivial).
-- Per-app processing.
+- True multi-profile per-app routing / volume mixer.
 - Heavy visual chrome or non-essential features.
 - Monetization.
 
