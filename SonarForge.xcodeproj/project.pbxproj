@@ -32,6 +32,7 @@
 		602B6D8CFD5FC44D88FB31E5 /* BiquadCoefficientsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A6522B39A34C4681AE84632 /* BiquadCoefficientsTests.swift */; };
 		63A90C4D61CE82AE8AE352E5 /* AutoEQImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C30D0B7632518843FE771F /* AutoEQImporter.swift */; };
 		64477D7F455F652815777F85 /* MenuBarContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6234E6C6D35DC54B28975A84 /* MenuBarContent.swift */; };
+		693E3C5D946509A6BE98D211 /* FrequencyResponseEditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFEF626904BC0D404EC0DCD2 /* FrequencyResponseEditorTests.swift */; };
 		6B79F6459E8CB9BFF78EA72D /* AutoEQImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE01553BA6996EEEE69BB69 /* AutoEQImportView.swift */; };
 		7B70D31CFC5B92080CAD7187 /* FrequencyGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B21A93B117F8060BD3A8D6B /* FrequencyGuide.swift */; };
 		7C5F870E46187BCE3DB74D4E /* SpectrumFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9CEDD8364B645DF7E47423 /* SpectrumFeed.swift */; };
@@ -119,6 +120,7 @@
 		DBAE9C3D9EC16D38EEDB2F89 /* SpectrumTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrumTests.swift; sourceTree = "<group>"; };
 		DC3C4953AE7ED21D5CF42587 /* SonarForgeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SonarForgeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD39AF0246080F495EEFF95A /* Visualizations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Visualizations.swift; sourceTree = "<group>"; };
+		DFEF626904BC0D404EC0DCD2 /* FrequencyResponseEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrequencyResponseEditorTests.swift; sourceTree = "<group>"; };
 		E7DFA9FCF8D81DB6EB672A8E /* BiquadFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiquadFilter.swift; sourceTree = "<group>"; };
 		EA9CEDD8364B645DF7E47423 /* SpectrumFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrumFeed.swift; sourceTree = "<group>"; };
 		F0CC945EF6EC8DF11E6152FE /* WaveformFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformFeed.swift; sourceTree = "<group>"; };
@@ -233,6 +235,7 @@
 				440B9F844019AB37A0946FB3 /* CrossfeedTests.swift */,
 				6387B054AE633CFEAECA2128 /* DSPTests.swift */,
 				6FC8C17EFA098F61680B6AF5 /* EQResponseCurveTests.swift */,
+				DFEF626904BC0D404EC0DCD2 /* FrequencyResponseEditorTests.swift */,
 				BC3FDF85B616A1CCA57F47A0 /* GainMathTests.swift */,
 				C4A544CF2249DD575F76E6EC /* ProfileManagerTests.swift */,
 				49D51B2CCA205E107E996D20 /* ProfileStoreTests.swift */,
@@ -471,6 +474,7 @@
 				DDC16348F7CB8328A6388699 /* CrossfeedTests.swift in Sources */,
 				A710B075274D8221DFB9C763 /* DSPTests.swift in Sources */,
 				DD051DE86C67560999445641 /* EQResponseCurveTests.swift in Sources */,
+				693E3C5D946509A6BE98D211 /* FrequencyResponseEditorTests.swift in Sources */,
 				267C40FBA15525A453A8A228 /* GainMathTests.swift in Sources */,
 				2BF2931666C012DBF49C1489 /* ProfileManagerTests.swift in Sources */,
 				CCB94F99159B6FC388EBEF1F /* ProfileStoreTests.swift in Sources */,

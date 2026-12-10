@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   lint:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: SwiftLint (errors fail; warnings advisory)
@@ -27,7 +27,7 @@ jobs:
           swiftlint lint --reporter github-actions-logging Sources
 
   build-macos:
-    runs-on: macos-15   # Apple Silicon runner (arm64)
+    runs-on: macos-26   # Apple Silicon runner (arm64)
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 

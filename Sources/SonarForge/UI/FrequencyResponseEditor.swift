@@ -23,19 +23,17 @@ struct FrequencyResponseEditor: View {
     @Environment(AppModel.self) private var appModel
     @Binding var selectedBandID: UUID?
 
-    /// Band values at drag start — Q drags are relative to these.
-    @State private var dragStartBand: EQBand?
     /// Handle under the pointer (for guide badge when nothing is selected).
     @State private var hoveredBandID: UUID?
 
-    private static let minFrequency = 20.0
-    private static let maxFrequency = 20000.0
-    private static let minDB = -15.0
-    private static let maxDB = 15.0
+    static let minFrequency = 20.0
+    static let maxFrequency = 20000.0
+    static let minDB = -15.0
+    static let maxDB = 15.0
     private static let curvePointCount = 160
     /// Fixed sample frequencies for the curve — static so resize animation
     /// frames never recompute them.
-    private static let curveFrequencies = EQResponseCurve.logSpacedFrequencies(count: curvePointCount)
+    static let curveFrequencies = EQResponseCurve.logSpacedFrequencies(count: curvePointCount)
     /// Display-only sample rate; curve shape below 20 kHz is visually identical
     /// across the supported device rates.
     private static let displaySampleRate = 48000.0
@@ -60,45 +58,15 @@ struct FrequencyResponseEditor: View {
             ?? bands.first(where: { $0.id == hoveredBandID })
 
         VStack(spacing: 4) {
-            GeometryReader { geometry in
-                let size = geometry.size
-
-                ZStack {
-                    Canvas { context, size in
-                        drawGrid(in: &context, size: size)
-                        for bandCurve in bandCurves {
-                            drawBandFootprint(bandCurve.response, color: bandCurve.color,
-                                              emphasized: bandCurve.selected, in: &context, size: size)
-                        }
-                        drawTotalCurve(response: response, in: &context, size: size)
-                    }
-
-                    ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
-                        handle(for: band, at: index, in: size)
-                    }
-
-                    // Live teaching badge for the focused handle (select or hover).
-                    if let band = guideBand {
-                        FrequencyGuideBadge(
-                            frequency: band.frequency,
-                            gainDB: (band.type == .lowPass || band.type == .highPass || band.type == .notch)
-                                ? nil : band.gain
-                        )
-                        .position(
-                            x: min(max(x(forFrequency: band.frequency, width: size.width), 90),
-                                   size.width - 90),
-                            y: max(y(forDB: band.gain, height: size.height) - 44, 36)
-                        )
-                        .allowsHitTesting(false)
-                    }
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    SpatialTapGesture(count: 2).onEnded { value in
-                        addBand(at: value.location, in: size)
-                    }
-                )
-            }
+            FrequencyGraphCanvas(
+                selectedBandID: $selectedBandID,
+                hoveredBandID: $hoveredBandID,
+                bands: bands,
+                response: response,
+                bandCurves: bandCurves,
+                guideBand: guideBand,
+                onNudgeGain: { delta in _ = nudgeSelected(gainDelta: delta) }
+            )
 
             FrequencyZoneStrip(activeFrequency: guideBand?.frequency)
                 .padding(.horizontal, 2)
@@ -126,6 +94,74 @@ struct FrequencyResponseEditor: View {
         }
         appModel.updateBand(at: index, band)
         return .handled
+    }
+}
+
+/// Interactive graph surface (grid, curve, draggable handles, double-click to
+/// add). Separated from `FrequencyResponseEditor`'s `.focusable()` keyboard
+/// container so pointer interaction can also be exercised directly in tests.
+struct FrequencyGraphCanvas: View {
+    @Environment(AppModel.self) private var appModel
+    @Binding var selectedBandID: UUID?
+    @Binding var hoveredBandID: UUID?
+
+    let bands: [EQBand]
+    let response: [Double]
+    let bandCurves: [(color: Color, response: [Double], selected: Bool)]
+    let guideBand: EQBand?
+    let onNudgeGain: (Double) -> Void
+
+    /// Band values at drag start — Q drags are relative to these.
+    @State private var dragStartBand: EQBand?
+
+    private static let graphCoordinateSpace = "eqGraph"
+    private static var minFrequency: Double { FrequencyResponseEditor.minFrequency }
+    private static var maxFrequency: Double { FrequencyResponseEditor.maxFrequency }
+    private static var minDB: Double { FrequencyResponseEditor.minDB }
+    private static var maxDB: Double { FrequencyResponseEditor.maxDB }
+    private static var curveFrequencies: [Double] { FrequencyResponseEditor.curveFrequencies }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+
+            ZStack {
+                Canvas { context, size in
+                    drawGrid(in: &context, size: size)
+                    for bandCurve in bandCurves {
+                        drawBandFootprint(bandCurve.response, color: bandCurve.color,
+                                          emphasized: bandCurve.selected, in: &context, size: size)
+                    }
+                    drawTotalCurve(response: response, in: &context, size: size)
+                }
+
+                ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
+                    handle(for: band, at: index, in: size)
+                }
+
+                // Live teaching badge for the focused handle (select or hover).
+                if let band = guideBand {
+                    FrequencyGuideBadge(
+                        frequency: band.frequency,
+                        gainDB: (band.type == .lowPass || band.type == .highPass || band.type == .notch)
+                            ? nil : band.gain
+                    )
+                    .position(
+                        x: min(max(x(forFrequency: band.frequency, width: size.width), 90),
+                               size.width - 90),
+                        y: max(y(forDB: band.gain, height: size.height) - 44, 36)
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
+            .coordinateSpace(.named(Self.graphCoordinateSpace))
+            .contentShape(Rectangle())
+            .gesture(
+                SpatialTapGesture(count: 2).onEnded { value in
+                    addBand(at: value.location, in: size)
+                }
+            )
+        }
     }
 
     // MARK: - Coordinate mapping (log frequency ↔ x, dB ↔ y)
@@ -261,7 +297,7 @@ struct FrequencyResponseEditor: View {
             .fill(isSelected ? color : Color(nsColor: .controlBackgroundColor))
             .stroke(color, lineWidth: 2)
             .frame(width: isSelected ? 16 : 12, height: isSelected ? 16 : 12)
-            .position(position)
+            .contentShape(Circle())
             .onHover { inside in
                 if inside {
                     hoveredBandID = band.id
@@ -270,7 +306,7 @@ struct FrequencyResponseEditor: View {
                 }
             }
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.graphCoordinateSpace))
                     .onChanged { value in
                         selectedBandID = band.id
                         if dragStartBand?.id != band.id {
@@ -316,11 +352,17 @@ struct FrequencyResponseEditor: View {
             .accessibilityAdjustableAction { direction in
                 selectedBandID = band.id
                 switch direction {
-                case .increment: _ = nudgeSelected(gainDelta: 0.5)
-                case .decrement: _ = nudgeSelected(gainDelta: -0.5)
+                case .increment: onNudgeGain(0.5)
+                case .decrement: onNudgeGain(-0.5)
                 @unknown default: break
                 }
             }
+            // Keep interactive & accessibility modifiers before .position():
+            // .position() expands the layout frame to the entire graph, so
+            // placing .onHover/.gesture after it lets the last band capture
+            // clicks across the whole graph on macOS 14/15 runtimes (issue #4).
+            .position(position)
+            .zIndex(isSelected ? 1 : 0)
     }
 
     private func addBand(at location: CGPoint, in size: CGSize) {
