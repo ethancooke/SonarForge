@@ -6,7 +6,7 @@ labels: enhancement
 
 ## Before You File
 
-SonarForge has a deliberately narrow scope (see README "Non-Goals" and VISION.md).
+SonarForge has a deliberately narrow scope (see README "Non-Goals").
 Requests for AU hosting, spatial audio, per-app routing, convolution/FIR, or
 monetization features will be declined or deferred.
 

@@ -80,8 +80,6 @@ Distribution builds come from `Scripts/release.sh` (sign → notarize → staple
 - **Analysis:** Accelerate `vDSP` FFT with windowing and log-frequency mapping.
 - **Local-only:** no network calls, ever. Handles sample-rate and device changes gracefully (44.1–96 kHz+).
 
-More depth in [Documentation/AUDIO_PATH.md](Documentation/AUDIO_PATH.md).
-
 ## Non-goals
 
 AU/plugin hosting · spatial/3D audio · convolution/FIR · any monetization.
@@ -112,4 +110,4 @@ SonarForge is an independent project and is **not affiliated with or endorsed by
 
 <p align="center"><strong>SonarForge</strong> — Precise. Native. Free.</p>
 
-<sub>New contributor or AI agent? Start with [AGENTS.md](AGENTS.md) for the recommended reading order (VISION, DECISIONS, STATE, …).</sub>
+<sub>Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).</sub>
