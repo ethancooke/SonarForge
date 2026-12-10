@@ -347,7 +347,9 @@ struct GainStagingPanel: View {
         .onAppear {
             preamp = appModel.preampDB
             outputGain = appModel.outputGainDB
+            appModel.outputMeterVisible = true
         }
+        .onDisappear { appModel.outputMeterVisible = false }
         .onChange(of: appModel.currentProfile.id) { _, _ in
             preamp = appModel.preampDB
         }

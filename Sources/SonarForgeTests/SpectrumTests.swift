@@ -252,3 +252,128 @@ final class AdaptiveFFTSizeTests: XCTestCase {
         XCTAssertLessThanOrEqual(adaptive * 2, baseline, "adaptive window should at least halve the plateau")
     }
 }
+
+final class SpectrumAnalyzerLifecycleTests: XCTestCase {
+
+    private func makeStereoSine(frequency: Double, amplitude: Float, frames: Int, sampleRate: Double) -> [Float32] {
+        var buffer = [Float32](repeating: 0, count: frames * 2)
+        for frame in 0..<frames {
+            let sample = Float32(Double(amplitude) * sin(2.0 * .pi * frequency * Double(frame) / sampleRate))
+            buffer[frame * 2] = sample
+            buffer[frame * 2 + 1] = sample
+        }
+        return buffer
+    }
+
+    func testSetEnabledLifecycleBeforeAndAfterStart() {
+        let analyzer = SpectrumAnalyzer()
+        let sampleRate = 48_000.0
+        let fftSize = SpectrumAnalyzer.fftSize(forSampleRate: sampleRate)
+
+        // 1. Before start: toggling enabled updates the RT atomic immediately
+        //    but never arms the timer while no processor is active.
+        XCTAssertFalse(analyzer.enabled.load(ordering: .relaxed))
+        XCTAssertFalse(analyzer.isTimerActive)
+
+        analyzer.setEnabled(true)
+        XCTAssertTrue(analyzer.enabled.load(ordering: .relaxed))
+        XCTAssertFalse(analyzer.isTimerActive, "timer must stay nil before start(sampleRate:)")
+
+        analyzer.setEnabled(false)
+        XCTAssertFalse(analyzer.enabled.load(ordering: .relaxed))
+        XCTAssertFalse(analyzer.isTimerActive)
+
+        // 2. Starting while disabled keeps the 20 Hz timer un-armed.
+        analyzer.start(sampleRate: sampleRate)
+        XCTAssertFalse(analyzer.isTimerActive, "start(sampleRate:) while disabled must not arm timer")
+
+        // 3. Enabling after start arms the timer and publishes live audio.
+        let activeSnapshot = expectation(description: "active tone snapshot")
+        var didFulfillActive = false
+        analyzer.onSnapshot = { pre, post in
+            guard !didFulfillActive else { return }
+            if (pre.max() ?? SpectrumProcessor.floorDB) > -6,
+               (post.max() ?? SpectrumProcessor.floorDB) > -6 {
+                didFulfillActive = true
+                activeSnapshot.fulfill()
+            }
+        }
+
+        analyzer.setEnabled(true)
+        XCTAssertTrue(analyzer.enabled.load(ordering: .relaxed))
+        XCTAssertTrue(analyzer.isTimerActive, "setEnabled(true) after start must arm timer")
+
+        let tone = makeStereoSine(frequency: 1000, amplitude: 1.0, frames: fftSize, sampleRate: sampleRate)
+        tone.withUnsafeBufferPointer { ptr in
+            analyzer.capturePre(ptr.baseAddress!, frames: fftSize)
+            analyzer.capturePost(ptr.baseAddress!, frames: fftSize)
+        }
+        wait(for: [activeSnapshot], timeout: 1.0)
+
+        // 4. Disabling cancels the timer and purges buffered audio, so audio
+        //    captured *before* the disable can never flash after a resume —
+        //    the resume can only ever show post-disable samples.
+        tone.withUnsafeBufferPointer { ptr in
+            analyzer.capturePre(ptr.baseAddress!, frames: fftSize)
+            analyzer.capturePost(ptr.baseAddress!, frames: fftSize)
+        }
+        analyzer.setEnabled(false)
+        XCTAssertFalse(analyzer.enabled.load(ordering: .relaxed))
+        XCTAssertFalse(analyzer.isTimerActive, "setEnabled(false) must cancel and nil timer")
+        // `isTimerActive` is queue.sync, so the disable block — including the
+        // ring purge — has fully run before we continue.
+        analyzer.onSnapshot = nil
+
+        let silenceSnapshot = expectation(description: "fresh silence snapshot after re-enable")
+        let silenceWaveform = expectation(description: "fresh silence waveform after re-enable")
+        var capturedPre = [Float]()
+        var capturedPost = [Float]()
+        var capturedWavePeak: Float = -1
+        var didFulfillSilenceSnap = false
+        var didFulfillSilenceWave = false
+
+        analyzer.onSnapshot = { pre, post in
+            guard !didFulfillSilenceSnap else { return }
+            didFulfillSilenceSnap = true
+            capturedPre = pre
+            capturedPost = post
+            silenceSnapshot.fulfill()
+        }
+        analyzer.onWaveform = { snapshot in
+            guard !didFulfillSilenceWave else { return }
+            didFulfillSilenceWave = true
+            capturedWavePeak = max(snapshot.leftPeak, snapshot.rightPeak)
+            silenceWaveform.fulfill()
+        }
+
+        analyzer.setEnabled(true)
+        XCTAssertTrue(analyzer.isTimerActive)
+        // Wait for `setEnabled(true)`'s queue block (armTimer) before pushing
+        // the post-enable silence frames.
+        let silence = [Float32](repeating: 0, count: fftSize * 2)
+        silence.withUnsafeBufferPointer { ptr in
+            analyzer.capturePre(ptr.baseAddress!, frames: fftSize)
+            analyzer.capturePost(ptr.baseAddress!, frames: fftSize)
+        }
+        wait(for: [silenceSnapshot, silenceWaveform], timeout: 1.0)
+
+        XCTAssertTrue(capturedPre.allSatisfy { $0 == SpectrumProcessor.floorDB }, "stale pre-EQ tone leaked across re-enable")
+        XCTAssertTrue(capturedPost.allSatisfy { $0 == SpectrumProcessor.floorDB }, "stale post-EQ tone leaked across re-enable")
+        XCTAssertEqual(capturedWavePeak, 0, accuracy: 1e-7, "stale stereo waveform leaked across re-enable")
+
+        // 5. Starting when already enabled arms the timer immediately; stop() tears it down.
+        let enabledBeforeStart = SpectrumAnalyzer()
+        enabledBeforeStart.setEnabled(true)
+        XCTAssertFalse(enabledBeforeStart.isTimerActive)
+        enabledBeforeStart.start(sampleRate: sampleRate)
+        XCTAssertTrue(enabledBeforeStart.isTimerActive, "start(sampleRate:) while enabled must arm timer")
+
+        enabledBeforeStart.stop()
+        XCTAssertFalse(enabledBeforeStart.isTimerActive, "stop() must cancel timer")
+        enabledBeforeStart.setEnabled(true)
+        XCTAssertFalse(enabledBeforeStart.isTimerActive, "setEnabled(true) after stop() must not arm timer")
+
+        analyzer.stop()
+        XCTAssertFalse(analyzer.isTimerActive)
+    }
+}

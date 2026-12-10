@@ -34,15 +34,11 @@ struct ProfileLibraryView: View {
         }
     }
 
-    private var factoryProfiles: [EQProfile] {
-        visibleProfiles.filter(\.isFactory)
-    }
-
-    private var userProfiles: [EQProfile] {
-        visibleProfiles.filter { !$0.isFactory }
-    }
-
     var body: some View {
+        let visible = visibleProfiles
+        let factories = visible.filter(\.isFactory)
+        let users = visible.filter { !$0.isFactory }
+
         VStack(spacing: 0) {
             toolbar
             Divider()
@@ -55,21 +51,21 @@ struct ProfileLibraryView: View {
 
             ScrollViewReader { proxy in
             List(selection: $selectedID) {
-                if !factoryProfiles.isEmpty {
+                if !factories.isEmpty {
                     Section("Built-in") {
-                        ForEach(factoryProfiles) { profile in
+                        ForEach(factories) { profile in
                             row(for: profile)
                         }
                     }
                 }
-                if !userProfiles.isEmpty {
+                if !users.isEmpty {
                     Section("Yours") {
-                        ForEach(userProfiles) { profile in
+                        ForEach(users) { profile in
                             row(for: profile)
                         }
                     }
                 }
-                if visibleProfiles.isEmpty {
+                if visible.isEmpty {
                     Text(searchText.isEmpty ? "No profiles" : "No profiles match “\(searchText)”")
                         .foregroundStyle(.secondary)
                         .font(.caption)
@@ -110,7 +106,10 @@ struct ProfileLibraryView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Restores the \(EQProfile.factoryPresets.count) factory EQ presets to their shipped defaults. Your custom profiles are not affected.")
+            Text("""
+                Restores the \(EQProfile.factoryPresets.count) factory EQ presets \
+                to their shipped defaults. Your custom profiles are not affected.
+                """)
         }
         .confirmationDialog(
             "Delete “\(deleteCandidate?.name ?? "")”?",
@@ -173,7 +172,7 @@ struct ProfileLibraryView: View {
                 }
                 if profile.isFactory {
                     Button("Reset to Default") { appModel.resetFactoryPreset(id: profile.id) }
-                        .disabled(!appModel.profileManager.isFactoryModified(profile.id))
+                        .disabled(!profile.differsFromFactoryDefault())
                 }
                 Button("Rename") { beginRename(profile) }
                     .disabled(profile.isFactory)
@@ -199,7 +198,7 @@ struct ProfileLibraryView: View {
     @ViewBuilder
     private func row(for profile: EQProfile) -> some View {
         let isActive = profile.id == appModel.profileManager.activeProfileID
-        let isModified = profile.isFactory && appModel.profileManager.isFactoryModified(profile.id)
+        let isModified = profile.isFactory && profile.differsFromFactoryDefault()
 
         HStack(alignment: .center, spacing: 10) {
             Button {

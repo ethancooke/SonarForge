@@ -35,4 +35,51 @@ final class EQResponseCurveTests: XCTestCase {
         let double = EQResponseCurve.responseDB(bands: two, sampleRate: 48000, frequencies: [1000])[0]
         XCTAssertEqual(double, single * 2, accuracy: 0.01, "dB responses of cascaded filters add")
     }
+
+    func testPrecomputedTrigSingleBandSumMatchesMultiBandResponse() {
+        let sampleRate = 48000.0
+        let freqs = EQResponseCurve.logSpacedFrequencies(count: 160)
+        let trigPoints = EQResponseCurve.precomputeTrig(frequencies: freqs, sampleRate: sampleRate)
+        XCTAssertEqual(trigPoints.count, freqs.count)
+
+        let bands = [
+            EQBand(type: .highPass, frequency: 32, gain: 0, q: 0.707),
+            EQBand(type: .lowShelf, frequency: 105, gain: 5.5, q: 0.71),
+            EQBand(type: .peaking, frequency: 420, gain: -3.2, q: 1.8),
+            EQBand(type: .notch, frequency: 1250, gain: 0, q: 6.0),
+            EQBand(type: .peaking, frequency: 3400, gain: 4.1, q: 2.4),
+            EQBand(type: .highShelf, frequency: 8500, gain: -2.5, q: 0.707),
+            EQBand(type: .lowPass, frequency: 18500, gain: 0, q: 0.707)
+        ]
+
+        let multiBandFromFrequencies = EQResponseCurve.responseDB(
+            bands: bands,
+            sampleRate: sampleRate,
+            frequencies: freqs
+        )
+        let multiBandFromTrig = EQResponseCurve.responseDB(
+            bands: bands,
+            sampleRate: sampleRate,
+            trigPoints: trigPoints
+        )
+
+        var summedSingleBands = [Double](repeating: 0, count: freqs.count)
+        for band in bands {
+            let single = EQResponseCurve.responseDB(band: band, sampleRate: sampleRate, trigPoints: trigPoints)
+            XCTAssertEqual(single.count, freqs.count)
+            for i in 0..<single.count {
+                summedSingleBands[i] += single[i]
+            }
+        }
+
+        let coeffs = bands.map { BiquadCoefficients.forBand($0, sampleRate: sampleRate) }
+        for i in 0..<freqs.count {
+            let directAnalytical = coeffs.reduce(0.0) {
+                $0 + $1.magnitudeDB(atFrequency: freqs[i], sampleRate: sampleRate)
+            }
+            XCTAssertEqual(summedSingleBands[i], multiBandFromFrequencies[i], accuracy: 1e-12)
+            XCTAssertEqual(multiBandFromTrig[i], multiBandFromFrequencies[i], accuracy: 1e-12)
+            XCTAssertEqual(summedSingleBands[i], directAnalytical, accuracy: 1e-12)
+        }
+    }
 }

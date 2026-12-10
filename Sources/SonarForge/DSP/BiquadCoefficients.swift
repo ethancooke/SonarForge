@@ -183,26 +183,46 @@ public struct BiquadCoefficients: Equatable, Sendable {
 
     // MARK: - Analysis
 
+    /// Exact magnitude response in dB at precomputed unit-circle trig coordinates,
+    /// evaluated analytically from the transfer function H(e^{-jω}).
+    @inline(__always)
+    public func magnitudeDB(at trig: FrequencyTrigPoint) -> Double {
+        let numRe = b0 + b1 * trig.cw + b2 * trig.c2w
+        let numIm = -(b1 * trig.sw + b2 * trig.s2w)
+        let denRe = 1.0 + a1 * trig.cw + a2 * trig.c2w
+        let denIm = -(a1 * trig.sw + a2 * trig.s2w)
+
+        let magnitude = sqrt((numRe * numRe + numIm * numIm) / max(denRe * denRe + denIm * denIm, 1e-30))
+        return 20.0 * log10(max(magnitude, 1e-12))
+    }
+
     /// Exact magnitude response in dB at a frequency, evaluated analytically from
     /// the transfer function H(e^{-jω}). Used by tests now and by the frequency
     /// response curve UI later (sum the dB of all bands).
     public func magnitudeDB(atFrequency frequency: Double, sampleRate: Double) -> Double {
-        let w = 2.0 * .pi * frequency / sampleRate
-        let cw = cos(w), sw = sin(w)
-        let c2w = cos(2.0 * w), s2w = sin(2.0 * w)
-
-        let numRe = b0 + b1 * cw + b2 * c2w
-        let numIm = -(b1 * sw + b2 * s2w)
-        let denRe = 1.0 + a1 * cw + a2 * c2w
-        let denIm = -(a1 * sw + a2 * s2w)
-
-        let magnitude = sqrt((numRe * numRe + numIm * numIm) / max(denRe * denRe + denIm * denIm, 1e-30))
-        return 20.0 * log10(max(magnitude, 1e-12))
+        magnitudeDB(at: FrequencyTrigPoint(frequency: frequency, sampleRate: sampleRate))
     }
 
     /// True when both poles are strictly inside the unit circle (stable filter).
     public var isStable: Bool {
         // Jury stability criterion for a 2nd-order polynomial z² + a1·z + a2.
         abs(a2) < 1.0 && abs(a1) < 1.0 + a2
+    }
+}
+
+/// Precomputed trig terms for evaluating `H(e^{-jω})` across many bands at
+/// fixed display frequencies without repeating `cos`/`sin` per band.
+public struct FrequencyTrigPoint: Equatable, Sendable {
+    public let cw: Double
+    public let sw: Double
+    public let c2w: Double
+    public let s2w: Double
+
+    public init(frequency: Double, sampleRate: Double) {
+        let w = 2.0 * .pi * frequency / sampleRate
+        self.cw = cos(w)
+        self.sw = sin(w)
+        self.c2w = cos(2.0 * w)
+        self.s2w = sin(2.0 * w)
     }
 }

@@ -85,6 +85,8 @@ final class ReactorMetalView: NSView {
 
     // Mutable only on renderQueue.
     private var spectrum = [Float](repeating: 0, count: binCount)
+    private var rawLevels = [Float](repeating: -100, count: binCount)
+    private var lastFeedGeneration: UInt64 = 0
     private var smoothedBass: Float = 0
     private var smoothedMid: Float = 0
     private var smoothedTreb: Float = 0
@@ -380,11 +382,13 @@ final class ReactorMetalView: NSView {
         guard let texA, let texB else { return }
 
         // Pull latest bins from the feed (no SwiftUI involvement).
-        var rawLevels: [Float] = []
-        feed?.copyPost(into: &rawLevels)
-        if rawLevels.count == Self.binCount {
-            for i in 0..<Self.binCount {
-                spectrum[i] = VizScale.normFloat(rawLevels[i])
+        if let feed {
+            let gen = feed.copyPost(into: &rawLevels)
+            if gen != lastFeedGeneration, rawLevels.count == Self.binCount {
+                lastFeedGeneration = gen
+                for i in 0..<Self.binCount {
+                    spectrum[i] = VizScale.normFloat(rawLevels[i])
+                }
             }
         }
 

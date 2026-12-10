@@ -66,7 +66,10 @@ final class ProfileStore {
     /// (logged), never fatal — one bad file must not take down the library.
     func loadAll() -> [EQProfile] {
         let urls = (try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil)) ?? []
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
 
         var profiles: [EQProfile] = []
         for url in urls where url.pathExtension.lowercased() == "json" {
@@ -120,47 +123,38 @@ final class ProfileStore {
     /// delete any *user* profile that happens to be named "Rock" or "Flat".
     /// Never overwrites an existing canonical factory file — user edits persist
     /// until they choose Reset.
-    func syncFactoryPresets(_ factories: [EQProfile], obsoleteNames: [String]) {
+    ///
+    /// - Returns: The complete post-sync profile list so callers do not need a
+    ///   second `loadAll()` pass at launch.
+    @discardableResult
+    func syncFactoryPresets(_ factories: [EQProfile], obsoleteNames: [String]) -> [EQProfile] {
+        var profiles = loadAll()
         let canonicalIDs = Set(factories.map(\.id))
-        let canonicalNames = Set(factories.map(\.name))
 
         let migrationNeeded = defaults.integer(forKey: Self.factorySyncVersionKey) < Self.currentFactorySyncVersion
         if migrationNeeded {
-            for profile in loadAll() where obsoleteNames.contains(profile.name) && !canonicalIDs.contains(profile.id) {
-                do {
-                    try delete(id: profile.id)
-                    logger.info("Removed obsolete starter profile \(profile.name, privacy: .public)")
-                } catch {
-                    logger.error("""
-                        Failed to remove obsolete profile \
-                        \(profile.name, privacy: .public): \
-                        \(error.localizedDescription, privacy: .public)
-                        """)
-                }
-            }
-
-            for profile in loadAll() where canonicalNames.contains(profile.name) && !canonicalIDs.contains(profile.id) {
-                do {
-                    try delete(id: profile.id)
-                    logger.info("Removed legacy duplicate of factory preset \(profile.name, privacy: .public)")
-                } catch {
-                    logger.error("""
-                        Failed to remove legacy duplicate \
-                        \(profile.name, privacy: .public): \
-                        \(error.localizedDescription, privacy: .public)
-                        """)
-                }
-            }
+            let legacyNames = Set(obsoleteNames).union(factories.map(\.name))
+            profiles = removeLegacyProfiles(
+                from: profiles,
+                canonicalIDs: canonicalIDs,
+                legacyNames: legacyNames
+            )
         }
 
-        let existingIDs = Set(loadAll().map(\.id))
+        var existingIDs = Set(profiles.map(\.id))
         var added = 0
         for factory in factories where !existingIDs.contains(factory.id) {
             do {
                 try save(factory)
+                profiles.append(factory)
+                existingIDs.insert(factory.id)
                 added += 1
             } catch {
-                logger.error("Failed to add factory preset \(factory.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                logger.error("""
+                    Failed to add factory preset \
+                    \(factory.name, privacy: .public): \
+                    \(error.localizedDescription, privacy: .public)
+                    """)
             }
         }
 
@@ -168,6 +162,31 @@ final class ProfileStore {
         defaults.set(Self.currentFactorySyncVersion, forKey: Self.factorySyncVersionKey)
         if added > 0 {
             logger.info("Added \(added) factory preset(s) to the library")
+        }
+        return profiles
+    }
+
+    private func removeLegacyProfiles(
+        from profiles: [EQProfile],
+        canonicalIDs: Set<UUID>,
+        legacyNames: Set<String>
+    ) -> [EQProfile] {
+        profiles.filter { profile in
+            guard legacyNames.contains(profile.name), !canonicalIDs.contains(profile.id) else {
+                return true
+            }
+            do {
+                try delete(id: profile.id)
+                logger.info("Removed legacy preset \(profile.name, privacy: .public)")
+                return false
+            } catch {
+                logger.error("""
+                    Failed to remove legacy profile \
+                    \(profile.name, privacy: .public): \
+                    \(error.localizedDescription, privacy: .public)
+                    """)
+                return true
+            }
         }
     }
 

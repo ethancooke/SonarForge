@@ -37,6 +37,12 @@ struct FrequencyResponseEditor: View {
     /// Display-only sample rate; curve shape below 20 kHz is visually identical
     /// across the supported device rates.
     private static let displaySampleRate = 48000.0
+    /// Precomputed unit-circle trig table for `curveFrequencies` at `displaySampleRate`
+    /// so band edits evaluate rational polynomials without repeating `sin`/`cos`.
+    static let displayTrigPoints = EQResponseCurve.precomputeTrig(
+        frequencies: curveFrequencies,
+        sampleRate: displaySampleRate
+    )
 
     var body: some View {
         // Computed once per body evaluation (band edits) and *captured* by the
@@ -44,16 +50,22 @@ struct FrequencyResponseEditor: View {
         // size but must not redo the 160-point biquad sum per frame. This was
         // the band-panel toggle lag (the resize animation recomputed the curve
         // every frame, in a Debug build, while the spectrum also redrew).
+        // Each band's curve is evaluated once against `displayTrigPoints` and
+        // accumulated into `summed` in a single pass.
         let bands = appModel.currentProfile.bands
-        let response = bands.isEmpty ? [] : EQResponseCurve.responseDB(
-            bands: bands, sampleRate: Self.displaySampleRate, frequencies: Self.curveFrequencies)
-        // Each band's own contribution (color + its response + selection), so its
-        // footprint can be drawn in the band's color behind the summed curve.
+        var summed = bands.isEmpty ? [] : [Double](repeating: 0, count: Self.curvePointCount)
         let bandCurves: [(color: Color, response: [Double], selected: Bool)] = bands.map { band in
-            (BandPalette.color(forFrequency: band.frequency),
-             EQResponseCurve.responseDB(bands: [band], sampleRate: Self.displaySampleRate, frequencies: Self.curveFrequencies),
-             band.id == selectedBandID)
+            let single = EQResponseCurve.responseDB(
+                band: band,
+                sampleRate: Self.displaySampleRate,
+                trigPoints: Self.displayTrigPoints
+            )
+            for i in 0..<single.count {
+                summed[i] += single[i]
+            }
+            return (BandPalette.color(forFrequency: band.frequency), single, band.id == selectedBandID)
         }
+        let response = summed
         let guideBand = bands.first(where: { $0.id == selectedBandID })
             ?? bands.first(where: { $0.id == hoveredBandID })
 

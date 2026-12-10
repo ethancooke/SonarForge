@@ -59,6 +59,13 @@ final class AppModel {
     var outputPeakHoldDBFS: Float = -120
     /// UI clip light: sticky after a buffer hit |sample| ≥ 1.0.
     var outputClipActive: Bool = false
+    /// Main-window output meter is on screen; gates the 20 Hz polling timer.
+    var outputMeterVisible: Bool = false {
+        didSet {
+            guard oldValue != outputMeterVisible else { return }
+            syncOutputLevelPolling(for: engineState)
+        }
+    }
 
     /// Floor used when the buffer is silent / engine is off.
     static let outputMeterFloorDBFS: Float = -60
@@ -80,13 +87,6 @@ final class AppModel {
     }
 
     // MARK: - Spectrum (Chunk 3.1)
-
-    // Display bins (dBFS, log-spaced 20 Hz–20 kHz), updated ~20 Hz while enabled.
-    // Used by SwiftUI Canvas path (frequency-response overlay). Standalone
-    // visualizers (bars / LED / spectrogram / Reactor) poll `spectrumFeed`
-    // instead so they keep animating during main-thread UI tracking.
-    var preEQLevels: [Float] = []
-    var postEQLevels: [Float] = []
 
     /// Thread-safe latest bins for display-link visualizers (not observable).
     @ObservationIgnored let spectrumFeed = SpectrumFeed()
@@ -133,8 +133,6 @@ final class AppModel {
         if !enabled {
             spectrumFeed.clear()
             waveformFeed.clear()
-            preEQLevels = []
-            postEQLevels = []
         }
     }
 
@@ -210,10 +208,6 @@ final class AppModel {
             // visualizers never wait on the main actor / SwiftUI body cycle.
             guard let self else { return }
             self.spectrumFeed.publish(pre: pre, post: post)
-            Task { @MainActor in
-                self.preEQLevels = pre
-                self.postEQLevels = post
-            }
         }
         self.audioEngine.onWaveform = { [weak self] snapshot in
             self?.waveformFeed.publish(snapshot)
@@ -426,7 +420,11 @@ final class AppModel {
     private func syncOutputLevelPolling(for state: AudioEngineState) {
         switch state {
         case .running:
-            startOutputLevelPolling()
+            if outputMeterVisible {
+                startOutputLevelPolling()
+            } else {
+                stopOutputLevelPolling()
+            }
         case .idle, .failed, .starting:
             stopOutputLevelPolling()
             if state != .starting {
@@ -446,6 +444,7 @@ final class AppModel {
                 self?.pollOutputLevels()
             }
         }
+        timer.tolerance = 0.01
         // CommonModes so the meter keeps updating during menu/slider tracking.
         RunLoop.main.add(timer, forMode: .common)
         outputLevelTimer = timer
@@ -466,8 +465,17 @@ final class AppModel {
             db = Self.outputMeterFloorDBFS
         }
         // Clamp display range for the bar; true overs still light the clip LED.
-        outputPeakDBFS = max(db, Self.outputMeterFloorDBFS)
-        outputPeakHoldDBFS = max(outputPeakHoldDBFS - Self.peakHoldDecayDB, outputPeakDBFS)
+        let nextPeak = max(db, Self.outputMeterFloorDBFS)
+        if abs(nextPeak - outputPeakDBFS) > 0.05
+            || (nextPeak == Self.outputMeterFloorDBFS && outputPeakDBFS != Self.outputMeterFloorDBFS) {
+            outputPeakDBFS = nextPeak
+        }
+        let currentHold = outputPeakHoldDBFS
+        let nextHold = max(currentHold - Self.peakHoldDecayDB, nextPeak)
+        if abs(nextHold - currentHold) > 0.05
+            || (nextHold == Self.outputMeterFloorDBFS && currentHold != Self.outputMeterFloorDBFS) {
+            outputPeakHoldDBFS = nextHold
+        }
 
         if audioEngine.outputClipLatched() {
             outputClipActive = true
@@ -494,7 +502,10 @@ final class AppModel {
     }
 
     func refreshOutputDevices() {
-        outputDevices = AudioDeviceUtils.allOutputDevices()
+        let devices = AudioDeviceUtils.allOutputDevices()
+        if outputDevices != devices {
+            outputDevices = devices
+        }
     }
 
     func openPrivacySettings() {

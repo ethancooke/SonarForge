@@ -86,28 +86,54 @@ final class SpectrumAnalyzer {
 
     // MARK: - Lifecycle
 
+    /// Synchronously flushes pending lifecycle work on `queue` and reports
+    /// whether the 20 Hz analysis timer is currently armed (unit-test hook).
+    var isTimerActive: Bool {
+        queue.sync { timer != nil }
+    }
+
+    func setEnabled(_ isEnabled: Bool) {
+        enabled.store(isEnabled, ordering: .relaxed)
+        queue.async {
+            if isEnabled {
+                // Resume without purging: while disabled the realtime taps kept
+                // writing, so the rings already hold live audio and the first
+                // tick publishes a full window instantly. (Purging here forced
+                // an FFT-window refill — a ~341 ms @ 48 kHz frozen visualizer
+                // on every reopen; regression vs. the always-running timer.)
+                if self.processor != nil, self.timer == nil {
+                    self.armTimer()
+                }
+            } else {
+                self.timer?.cancel()
+                self.timer = nil
+                // Purge while hidden instead: nothing can publish (timer is
+                // gone), and the next resume can only ever drain audio
+                // captured *after* this point — no stale frames can flash.
+                self.clearWindowsAndRings()
+            }
+        }
+    }
+
     func start(sampleRate: Double) {
         queue.async {
+            self.timer?.cancel()
+            self.timer = nil
+
             let size = Self.fftSize(forSampleRate: sampleRate)
             self.currentFFTSize = size
             let processor = SpectrumProcessor(fftSize: size, sampleRate: sampleRate)
             self.processor = processor
-            self.preWindow.removeAll(keepingCapacity: true)
-            self.postWindow.removeAll(keepingCapacity: true)
-            self.leftWindow.removeAll(keepingCapacity: true)
-            self.rightWindow.removeAll(keepingCapacity: true)
+            self.clearWindowsAndRings()
             if let processor {
                 self.preBins = [Float](repeating: SpectrumProcessor.floorDB, count: processor.binCount)
                 self.postBins = self.preBins
                 self.floorBins = self.preBins
             }
 
-            let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            timer.schedule(deadline: .now(), repeating: 1.0 / Self.updateRate)
-            timer.setEventHandler { [weak self] in self?.tick() }
-            timer.resume()
-            self.timer?.cancel()
-            self.timer = timer
+            if self.processor != nil, self.enabled.load(ordering: .relaxed) {
+                self.armTimer()
+            }
             self.logger.info(
                 "Spectrum analysis started (\(size)-pt FFT @ \(sampleRate) Hz, wave=\(Self.waveformDisplayCount))"
             )
@@ -119,6 +145,35 @@ final class SpectrumAnalyzer {
             self.timer?.cancel()
             self.timer = nil
             self.processor = nil
+        }
+    }
+
+    private func armTimer() {
+        self.timer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: self.queue)
+        timer.schedule(deadline: .now(), repeating: 1.0 / Self.updateRate, leeway: .milliseconds(8))
+        timer.setEventHandler { [weak self] in self?.tick() }
+        self.timer = timer
+        timer.resume()
+    }
+
+    private func clearWindowsAndRings() {
+        preWindow.removeAll(keepingCapacity: true)
+        postWindow.removeAll(keepingCapacity: true)
+        leftWindow.removeAll(keepingCapacity: true)
+        rightWindow.removeAll(keepingCapacity: true)
+
+        scratch.withUnsafeMutableBufferPointer { ptr in
+            guard let base = ptr.baseAddress, !ptr.isEmpty else { return }
+            while preRing.read(into: base, maxCount: ptr.count) > 0 {}
+            while postRing.read(into: base, maxCount: ptr.count) > 0 {}
+        }
+        leftScratch.withUnsafeMutableBufferPointer { lp in
+            rightScratch.withUnsafeMutableBufferPointer { rp in
+                let maxFrames = min(lp.count, rp.count)
+                guard let leftBase = lp.baseAddress, let rightBase = rp.baseAddress, maxFrames > 0 else { return }
+                while stereoRing.readStereoFrames(left: leftBase, right: rightBase, maxFrames: maxFrames) > 0 {}
+            }
         }
     }
 

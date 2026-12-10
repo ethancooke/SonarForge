@@ -78,8 +78,11 @@ final class ProfileManager {
             return
         }
 
-        store.syncFactoryPresets(EQProfile.factoryPresets, obsoleteNames: EQProfile.obsoleteFactoryNames)
-        profiles = store.loadAll().map { original in
+        let loaded = store.syncFactoryPresets(
+            EQProfile.factoryPresets,
+            obsoleteNames: EQProfile.obsoleteFactoryNames
+        )
+        profiles = loaded.map { original in
             let (sanitized, _) = Self.sanitize(original)
             // Re-write if band cap / isFactory derivation changed the file shape.
             if sanitized != original { persist(sanitized) }
@@ -187,9 +190,17 @@ final class ProfileManager {
     func update(_ profile: EQProfile) {
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         let (sanitized, _) = Self.sanitize(profile)
-        profiles[index] = sanitized
-        profiles.sort(by: Self.nameOrder)
-        persist(sanitized)
+        let previous = profiles[index]
+        let nameChanged = previous.name != sanitized.name
+        if previous != sanitized {
+            profiles[index] = sanitized
+        }
+        if nameChanged {
+            profiles.sort(by: Self.nameOrder)
+        }
+        if previous != sanitized || lastSaveError != nil {
+            persist(sanitized)
+        }
     }
 
     // MARK: - Import / Export (4.1.3)

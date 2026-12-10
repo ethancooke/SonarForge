@@ -175,6 +175,54 @@ final class ProfileManagerTests: XCTestCase {
         XCTAssertEqual(loaded.bands.count, 1)
     }
 
+    func testUpdatePreservesSortedOrderAndStateAcrossParameterAndNameEdits() throws {
+        let manager = try makeManager()
+        let alpha = manager.create(name: "Alpha Studio")
+        var middle = manager.create(name: "Middle Reference")
+        let zulu = manager.create(name: "Zulu Monitor")
+        manager.toggleFavorite(middle.id)
+
+        let orderBeforeEdit = manager.profiles.map(\.id)
+        let expectedSortedNames = manager.profiles.map(\.name).sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+        XCTAssertEqual(manager.profiles.map(\.name), expectedSortedNames)
+
+        // Parameter-only edit (bands, preamp, crossfeed): fast path skips re-sort
+        // while updating in-memory state and persisting to disk.
+        middle = try XCTUnwrap(manager.profiles.first(where: { $0.id == middle.id }))
+        middle.preamp = -4.25
+        middle.crossfeedAmount = 0.35
+        middle.bands = [
+            EQBand(type: .lowShelf, frequency: 90, gain: 3.5, q: 0.71),
+            EQBand(type: .peaking, frequency: 3200, gain: -2.0, q: 1.8)
+        ]
+        manager.update(middle)
+
+        XCTAssertEqual(manager.profiles.map(\.id), orderBeforeEdit, "non-name edit must preserve exact order")
+        let updatedInMemory = try XCTUnwrap(manager.profiles.first(where: { $0.id == middle.id }))
+        XCTAssertEqual(updatedInMemory.preamp, -4.25)
+        XCTAssertEqual(updatedInMemory.crossfeedAmount, 0.35)
+        XCTAssertEqual(updatedInMemory.bands.count, 2)
+        XCTAssertTrue(updatedInMemory.isFavorite, "favorite state must be preserved")
+
+        // Name-changing update must re-sort so presentation order stays alphabetical.
+        var renamed = updatedInMemory
+        renamed.name = "000 Front Of List"
+        manager.update(renamed)
+        XCTAssertEqual(manager.profiles.first?.id, middle.id)
+        XCTAssertTrue(manager.profiles.contains(where: { $0.id == alpha.id }))
+        XCTAssertTrue(manager.profiles.contains(where: { $0.id == zulu.id }))
+
+        let relaunched = try makeManager()
+        let reloaded = try XCTUnwrap(relaunched.profiles.first(where: { $0.id == middle.id }))
+        XCTAssertEqual(reloaded.name, "000 Front Of List")
+        XCTAssertEqual(reloaded.preamp, -4.25)
+        XCTAssertEqual(reloaded.crossfeedAmount, 0.35)
+        XCTAssertEqual(reloaded.bands, middle.bands)
+        XCTAssertTrue(reloaded.isFavorite)
+    }
+
     // MARK: - Favorites ordering & quick switch (4.3)
 
     func testFavoritesKeepTheOrderTheyWereFavorited() throws {
@@ -393,12 +441,17 @@ final class ProfileManagerTests: XCTestCase {
         var oldBass = EQProfile.newUserProfile(name: "Bass Boost")
         oldBass.bands = [EQBand(type: .lowShelf, frequency: 100, gain: 6, q: 0.707)]
         try store.save(oldBass)
+        // Hidden files (e.g. .DS_Store or dotfiles) must be skipped by loadAll().
+        try Data("junk".utf8).write(to: tempDirectory.appendingPathComponent(".hidden.json"))
 
-        store.syncFactoryPresets(EQProfile.factoryPresets, obsoleteNames: EQProfile.obsoleteFactoryNames)
-        let names = Set(store.loadAll().map(\.name))
+        let synced = store.syncFactoryPresets(EQProfile.factoryPresets, obsoleteNames: EQProfile.obsoleteFactoryNames)
+        let onDisk = store.loadAll()
+        let names = Set(onDisk.map(\.name))
 
+        XCTAssertEqual(Set(synced.map(\.id)), Set(onDisk.map(\.id)),
+                       "syncFactoryPresets return value must match on-disk catalog without a second loadAll()")
         XCTAssertFalse(names.contains("Mid Cut"))
-        XCTAssertEqual(store.loadAll().filter { $0.name == "Bass Boost" }.count, 1)
-        XCTAssertTrue(store.loadAll().contains(where: { $0.id == FactoryPresetID.bassBoost }))
+        XCTAssertEqual(onDisk.filter { $0.name == "Bass Boost" }.count, 1)
+        XCTAssertTrue(onDisk.contains(where: { $0.id == FactoryPresetID.bassBoost }))
     }
 }

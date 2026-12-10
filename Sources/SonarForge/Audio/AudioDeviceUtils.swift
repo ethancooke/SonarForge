@@ -128,12 +128,12 @@ public enum AudioDeviceUtils {
 
     private static func copyStringProperty(_ objectID: AudioObjectID, selector: AudioObjectPropertySelector) -> String? {
         var addr = address(selector)
-        var value: CFString = "" as CFString
-        var size = UInt32(MemoryLayout<CFString>.size)
-        let status = withUnsafeMutablePointer(to: &value) { ptr -> OSStatus in
+        var unmanaged: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        let status = withUnsafeMutablePointer(to: &unmanaged) { ptr -> OSStatus in
             AudioObjectGetPropertyData(objectID, &addr, 0, nil, &size, ptr)
         }
-        guard status == noErr else { return nil }
-        return value as String
+        guard status == noErr, let cfString = unmanaged?.takeRetainedValue() else { return nil }
+        return cfString as String
     }
 }

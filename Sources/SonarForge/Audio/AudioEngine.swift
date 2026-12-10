@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 import CoreAudio
 import Atomics
 import os.log
@@ -138,7 +139,7 @@ final class SonarForgeAudioEngine: AudioEngineProtocol {
     }
 
     func setSpectrumEnabled(_ enabled: Bool) {
-        analyzer.enabled.store(enabled, ordering: .relaxed)
+        analyzer.setEnabled(enabled)
         logger.info("Spectrum analysis \(enabled ? "enabled" : "disabled", privacy: .public)")
     }
 
@@ -573,21 +574,19 @@ final class SonarForgeAudioEngine: AudioEngineProtocol {
         bytesPerSample: Int
     ) {
         var peak: Float = 0
-        var clipped = false
         for i in 0..<outABL.count {
             guard let data = outABL[i].mData else { continue }
             let channels = max(Int(outABL[i].mNumberChannels), 1)
             let frames = Int(outABL[i].mDataByteSize) / (bytesPerSample * channels)
             let floats = data.assumingMemoryBound(to: Float32.self)
             let count = frames * channels
-            for s in 0..<count {
-                let a = abs(floats[s])
-                if a > peak { peak = a }
-                if a >= 1.0 { clipped = true }
-            }
+            guard count > 0 else { continue }
+            var bufferPeak: Float = 0
+            vDSP_maxmgv(floats, 1, &bufferPeak, vDSP_Length(count))
+            if bufferPeak > peak { peak = bufferPeak }
         }
         context.outputPeakBits.store(peak.bitPattern, ordering: .relaxed)
-        if clipped {
+        if peak >= 1.0 {
             context.outputClipLatched.store(true, ordering: .relaxed)
         }
     }
