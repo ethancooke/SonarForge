@@ -58,9 +58,14 @@ jobs:
                      CODE_SIGNING_ALLOWED=NO \
                      test
 
-      - name: Verify arm64-only binary
+      - name: Verify arm64-only binary and macOS 14.2 deployment floor
         run: |
           APP=$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug/SonarForge.app/Contents/MacOS/SonarForge' | head -1)
           file "$APP"
           file "$APP" | grep -q 'arm64' || { echo "Binary is not arm64"; exit 1; }
           if file "$APP" | grep -q 'x86_64'; then echo "Binary contains x86_64 slice"; exit 1; fi
+          otool -l "$APP" | grep -A3 LC_BUILD_VERSION | grep -q 'minos 14.2' || {
+            echo "Expected minos 14.2 in LC_BUILD_VERSION"
+            otool -l "$APP" | grep -A4 LC_BUILD_VERSION
+            exit 1
+          }

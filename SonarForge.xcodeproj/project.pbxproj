@@ -38,6 +38,7 @@
 		7C5F870E46187BCE3DB74D4E /* SpectrumFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA9CEDD8364B645DF7E47423 /* SpectrumFeed.swift */; };
 		800332210111BA6688FA66F2 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08443F9720725E1952FAFE9 /* AppModel.swift */; };
 		95193F89824C78BA2BD7EDF3 /* WaveformFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0CC945EF6EC8DF11E6152FE /* WaveformFeed.swift */; };
+		A0BBB061A75F73AA55353F64 /* ArchitectureInvariantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A4A7DEB580067B3A16026C /* ArchitectureInvariantTests.swift */; };
 		A2E632393FFF24292D159231 /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = ABC755F571079F1637B8CFDA /* Atomics */; };
 		A5BFD00CDF3AB3DA0EEA1FA2 /* RealtimeParametricEQ.swift in Sources */ = {isa = PBXBuildFile; fileRef = 456E5263CDB3F894E35017DF /* RealtimeParametricEQ.swift */; };
 		A710B075274D8221DFB9C763 /* DSPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6387B054AE633CFEAECA2128 /* DSPTests.swift */; };
@@ -107,6 +108,7 @@
 		95AE30DD128476018F5B8CED /* RealtimeParametricEQTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeParametricEQTests.swift; sourceTree = "<group>"; };
 		969C0A32E5FD96D696C0337B /* SpectrumProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpectrumProcessor.swift; sourceTree = "<group>"; };
 		A3423652758E7B95A34E99DC /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		A6A4A7DEB580067B3A16026C /* ArchitectureInvariantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchitectureInvariantTests.swift; sourceTree = "<group>"; };
 		AF5265D6E8288637A0D1A93A /* Entitlements.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Entitlements.entitlements; sourceTree = "<group>"; };
 		BBC0EB11DA5A48559A073BD6 /* BiquadCoefficients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiquadCoefficients.swift; sourceTree = "<group>"; };
 		BC3FDF85B616A1CCA57F47A0 /* GainMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainMathTests.swift; sourceTree = "<group>"; };
@@ -230,6 +232,7 @@
 			isa = PBXGroup;
 			children = (
 				5DB8D081F359BAFB24CA6A02 /* AppModelABTests.swift */,
+				A6A4A7DEB580067B3A16026C /* ArchitectureInvariantTests.swift */,
 				1441D6DF5158ACE2A52BED31 /* AutoEQImporterTests.swift */,
 				8A6522B39A34C4681AE84632 /* BiquadCoefficientsTests.swift */,
 				440B9F844019AB37A0946FB3 /* CrossfeedTests.swift */,
@@ -469,6 +472,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				14F738F5D84AC95D58AA6719 /* AppModelABTests.swift in Sources */,
+				A0BBB061A75F73AA55353F64 /* ArchitectureInvariantTests.swift in Sources */,
 				A92148CCB3294E50C0DF4483 /* AutoEQImporterTests.swift in Sources */,
 				602B6D8CFD5FC44D88FB31E5 /* BiquadCoefficientsTests.swift in Sources */,
 				DDC16348F7CB8328A6388699 /* CrossfeedTests.swift in Sources */,

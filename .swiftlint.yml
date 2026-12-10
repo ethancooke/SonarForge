@@ -54,3 +54,89 @@ nesting:
 # RGB color stops and (x, y) coordinate pairs are idiomatic 3-tuples.
 large_tuple:
   warning: 3
+
+# Architectural & real-time safety invariants enforced as CI errors.
+custom_rules:
+  no_ui_in_audio_or_dsp:
+    name: "No UI Imports in Core Audio/DSP/Model Layers"
+    included:
+      - "Sources/SonarForge/Audio/"
+      - "Sources/SonarForge/DSP/"
+      - "Sources/SonarForge/Models/"
+      - "Sources/SonarForge/Profiles/"
+    regex: '^\s*import\s+(SwiftUI|AppKit|Cocoa|UIKit)\b'
+    message: "Audio, DSP, Models, and Profiles must stay free of SwiftUI/AppKit dependencies."
+    severity: error
+
+  no_avaudioengine:
+    name: "No AVAudioEngine"
+    included:
+      - "Sources/SonarForge/"
+    regex: '\bAVAudioEngine\b'
+    match_kinds:
+      - identifier
+      - typeidentifier
+    message: "Use Core Audio Process Taps + private aggregate + HAL IOProc, not AVAudioEngine."
+    severity: error
+
+  no_screen_capture_preflight:
+    name: "No Screen Capture Preflight Gate"
+    included:
+      - "Sources/SonarForge/"
+    regex: '\bCG(Preflight|Request)ScreenCaptureAccess\b'
+    match_kinds:
+      - identifier
+    message: "Do not gate on Screen Capture preflight APIs; System Audio Recording has no public preflight API."
+    severity: error
+
+  no_network_apis:
+    name: "Local-Only (No Network APIs)"
+    included:
+      - "Sources/SonarForge/"
+    regex: '\b(URLSession|NSURLConnection|NWConnection|NWBrowser|NWListener|CFStreamCreatePairWithSocket)\b|^\s*import\s+(Network|CFNetwork)\b'
+    match_kinds:
+      - identifier
+      - typeidentifier
+      - keyword
+    message: "SonarForge is strictly local-only; do not add network imports or APIs."
+    severity: error
+
+  no_print_in_production:
+    name: "No print() in Production Code"
+    included:
+      - "Sources/SonarForge/"
+    regex: '(?<![A-Za-z0-9_.])(print|debugPrint)\s*\('
+    match_kinds:
+      - identifier
+    message: "Use os.Logger instead of print()/debugPrint() in production code."
+    severity: error
+
+  no_locks_in_dsp:
+    name: "No Locks in Realtime DSP"
+    included:
+      - "Sources/SonarForge/DSP/"
+    regex: '\b(NSLock|NSRecursiveLock|NSCondition|OSAllocatedUnfairLock|os_unfair_lock|pthread_mutex|DispatchSemaphore|DispatchGroup)\b'
+    match_kinds:
+      - identifier
+      - typeidentifier
+    message: "DSP must remain lock-free for real-time audio safety (use swift-atomics or SPSC rings)."
+    severity: error
+
+  no_mtkview_in_ui:
+    name: "No Main-Thread MTKView"
+    included:
+      - "Sources/SonarForge/UI/"
+    regex: '\bMTKView\b'
+    match_kinds:
+      - identifier
+      - typeidentifier
+    message: "Use CAMetalLayer + off-main CVDisplayLink instead of MTKView so UI tracking does not stall rendering."
+    severity: error
+
+  no_synchronization_framework:
+    name: "No macOS 15 Synchronization Framework"
+    included:
+      - "Sources/SonarForge/"
+    regex: '^\s*import\s+Synchronization\b'
+    message: "Deployment target is macOS 14.2; use swift-atomics (Atomics) instead of Synchronization."
+    severity: error
