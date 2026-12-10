@@ -323,7 +323,9 @@ final class ReactorMetalView: NSView {
         // / fully occluded) — matching the bars/LED visibility policy.
         let center = NotificationCenter.default
         let refresh: @Sendable (Notification) -> Void = { [weak self] _ in
-            self?.refreshVisibilityPause()
+            MainActor.assumeIsolated {
+                self?.refreshVisibilityPause()
+            }
         }
         activityObservers = [
             center.addObserver(forName: NSApplication.didHideNotification,

@@ -442,7 +442,9 @@ final class AppModel {
         guard outputLevelTimer == nil else { return }
         // ~20 Hz is enough for a meter; RT already measured every buffer.
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            self?.pollOutputLevels()
+            MainActor.assumeIsolated {
+                self?.pollOutputLevels()
+            }
         }
         // CommonModes so the meter keeps updating during menu/slider tracking.
         RunLoop.main.add(timer, forMode: .common)

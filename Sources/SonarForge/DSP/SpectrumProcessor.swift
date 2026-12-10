@@ -90,7 +90,7 @@ final class SpectrumProcessor {
     func process(_ samples: [Float]) -> [Float] {
         precondition(samples.count == fftSize, "needs exactly fftSize samples")
         var out = [Float](repeating: Self.floorDB, count: binCount)
-        samples.withUnsafeBufferPointer { process($0, into: &out) }
+        samples.withUnsafeBufferPointer { _ = process($0, into: &out) }
         return out
     }
 

@@ -397,7 +397,9 @@ final class SpectrumVisualizerNSView: NSView {
     private func installActivityObservers() {
         let center = NotificationCenter.default
         let refresh: @Sendable (Notification) -> Void = { [weak self] _ in
-            self?.refreshVisibilityCache()
+            MainActor.assumeIsolated {
+                self?.refreshVisibilityCache()
+            }
         }
         activityObservers = [
             // Do NOT pause on resign-active — window may still be visible.
