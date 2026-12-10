@@ -32,15 +32,40 @@ elif [[ -n "${NOTARY_APPLE_ID:-}" && -n "${NOTARY_TEAM_ID:-}" && -n "${NOTARY_PA
 fi
 
 # Submit a container (.zip or .dmg) to the notary service and wait.
+# Guard against hung upload/TLS sockets (notarytool's own --timeout only bounds
+# post-upload polling) by enforcing a wall-clock alarm directly on the resolved
+# notarytool binary, with one automatic retry on timeout (exit 142 / SIGALRM).
+NOTARY_WAIT_TIMEOUT="${NOTARY_WAIT_TIMEOUT:-8m}"
+NOTARY_WALL_TIMEOUT_SEC="${NOTARY_WALL_TIMEOUT_SEC:-540}"
 notarize_submit() {
   local artifact="$1"
+  local notarytool
+  notarytool="$(xcrun --find notarytool)"
+  local -a args=(submit "$artifact" --wait --timeout "$NOTARY_WAIT_TIMEOUT")
   if [[ "$NOTARIZE" == "profile" ]]; then
-    xcrun notarytool submit "$artifact" --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait
+    args+=(--keychain-profile "$NOTARY_KEYCHAIN_PROFILE")
   else
-    xcrun notarytool submit "$artifact" \
-          --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" \
-          --password "$NOTARY_PASSWORD" --wait
+    args+=(--apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD")
   fi
+
+  local attempt rc=0
+  for attempt in 1 2; do
+    set +e
+    /usr/bin/perl -e 'alarm shift; exec @ARGV' "$NOTARY_WALL_TIMEOUT_SEC" "$notarytool" "${args[@]}"
+    rc=$?
+    set -e
+    if [[ $rc -eq 0 ]]; then
+      return 0
+    fi
+    if [[ $rc -eq 142 && $attempt -eq 1 ]]; then
+      echo "WARNING: notarytool timed out after ${NOTARY_WALL_TIMEOUT_SEC}s on $(basename "$artifact") (attempt 1/2) — retrying once in 5s..." >&2
+      sleep 5
+      continue
+    fi
+    echo "ERROR: notarytool failed on $(basename "$artifact") (exit $rc, attempt $attempt/2)." >&2
+    return $rc
+  done
+  return $rc
 }
 
 cd "$ROOT"
