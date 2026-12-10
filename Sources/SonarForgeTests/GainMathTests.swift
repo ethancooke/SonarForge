@@ -20,6 +20,9 @@ final class GainMathTests: XCTestCase {
         // Degenerate inputs fall back to instant (no smoothing) rather than NaN/stall.
         XCTAssertEqual(GainMath.smoothingCoefficient(timeConstant: 0, sampleRate: 48000), 1.0)
         XCTAssertEqual(GainMath.smoothingCoefficient(timeConstant: 0.015, sampleRate: 0), 1.0)
+        XCTAssertEqual(GainMath.smoothingCoefficient(timeConstant: .nan, sampleRate: 48000), 1.0)
+        XCTAssertEqual(GainMath.smoothingCoefficient(timeConstant: 0.015, sampleRate: .nan), 1.0)
+        XCTAssertEqual(GainMath.smoothingCoefficient(timeConstant: 0.015, sampleRate: .infinity), 1.0)
     }
 
     /// Simulates the render-thread smoother: `g += k * (target - g)` per sample.

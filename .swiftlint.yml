@@ -140,3 +140,11 @@ custom_rules:
     regex: '^\s*import\s+Synchronization\b'
     message: "Deployment target is macOS 14.2; use swift-atomics (Atomics) instead of Synchronization."
     severity: error
+
+  no_nan_unsafe_sample_rate_clamp:
+    name: "No NaN-Unsafe max(sampleRate, ...) Clamp"
+    included:
+      - "Sources/SonarForge/"
+    regex: '\bmax\(\s*sampleRate\s*,'
+    message: "Swift's max(Double.nan, x) propagates NaN; guard sampleRate.isFinite && sampleRate > 0 instead."
+    severity: error

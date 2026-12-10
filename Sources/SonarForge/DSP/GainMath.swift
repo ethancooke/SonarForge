@@ -13,7 +13,7 @@ public enum GainMath {
     /// Usage per sample: `g += k * (target - g)` — reaches ~63% of a step after
     /// `timeConstant` seconds, ~95% after 3× that.
     public static func smoothingCoefficient(timeConstant seconds: Double, sampleRate: Double) -> Float {
-        guard seconds > 0, sampleRate > 0 else { return 1.0 }
+        guard seconds.isFinite, sampleRate.isFinite, seconds > 0, sampleRate > 0 else { return 1.0 }
         return Float(1.0 - exp(-1.0 / (seconds * sampleRate)))
     }
 }

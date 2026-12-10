@@ -130,4 +130,58 @@ final class CrossfeedTests: XCTestCase {
 
         XCTAssertTrue(buffer.allSatisfy { $0.isFinite }, "Crossfeed produced a non-finite sample")
     }
+
+    /// Regression test (from ablation failure mode): non-finite or non-positive
+    /// sample rates must never poison coefficients with NaN/Inf.
+    func testPrepareWithInvalidSampleRatesRemainsFinite() {
+        for badRate in [Double.nan, .infinity, -.infinity, 0.0, -48_000.0] {
+            let crossfeed = Crossfeed()
+            crossfeed.prepare(sampleRate: badRate)
+            crossfeed.setAmount(1.0)
+            crossfeed.setEnabled(true)
+
+            var buffer = makeStereo(frames: 256, left: { _ in 0.5 }, right: { _ in -0.25 })
+            process(crossfeed, &buffer)
+            XCTAssertTrue(
+                buffer.allSatisfy { $0.isFinite },
+                "Crossfeed produced non-finite output after prepare(sampleRate: \(badRate))"
+            )
+        }
+    }
+
+    /// Regression test (from ablation failure mode): disabling an active RT DSP
+    /// stage must ramp smoothly back to unity without a single-sample step click,
+    /// then settle to bit-exact pass-through.
+    func testDisableRampsSmoothlyWithoutStepClick() {
+        let crossfeed = Crossfeed()
+        crossfeed.prepare(sampleRate: fs)
+        crossfeed.setAmount(1.0)
+        crossfeed.setEnabled(true)
+
+        // Drive DC-like hard-panned L=1.0, R=0.0 until bleed settles at 0.5 (R ≈ 0.5).
+        var warmup = makeStereo(frames: 4800, left: { _ in 0.8 }, right: { _ in 0.0 })
+        process(crossfeed, &warmup)
+        let rBeforeDisable = warmup[warmup.count - 1]
+        XCTAssertGreaterThan(rBeforeDisable, 0.35, "Crossfeed should have settled bleed into R")
+
+        // Disable mid-signal: R must decay smoothly without an abrupt jump to 0.
+        crossfeed.setEnabled(false)
+        var tail = makeStereo(frames: 9600, left: { _ in 0.8 }, right: { _ in 0.0 })
+        process(crossfeed, &tail)
+
+        var prevR = rBeforeDisable
+        var maxStep: Float32 = 0
+        for f in 0..<(tail.count / 2) {
+            let r = tail[f * 2 + 1]
+            maxStep = max(maxStep, abs(r - prevR))
+            prevR = r
+        }
+        XCTAssertLessThan(maxStep, 0.02, "Disabling crossfeed caused an abrupt step click (maxStep=\(maxStep))")
+
+        // After ramp settles, disabled crossfeed must be bit-exact pass-through.
+        let original = makeStereo(frames: 256, left: { _ in 0.8 }, right: { _ in 0.0 })
+        var afterSettled = original
+        process(crossfeed, &afterSettled)
+        XCTAssertEqual(afterSettled, original, "Settled disabled crossfeed must be bit-exact pass-through")
+    }
 }

@@ -90,7 +90,7 @@ public final class Crossfeed {
     /// Computes the low-pass coefficient and bleed-ramp time constant for the
     /// given sample rate. Call before `AudioDeviceStart`.
     public func prepare(sampleRate: Double) {
-        let rate = max(sampleRate, 1)
+        let rate = (sampleRate.isFinite && sampleRate > 0) ? sampleRate : 48_000.0
         let x = exp(-2.0 * .pi * Self.cutoffHz / rate)
         b1Lo = x
         a0Lo = 1.0 - x

@@ -27,7 +27,8 @@ final class SpectrumAnalyzer {
     static let maxFFTSize = 65536
 
     static func fftSize(forSampleRate sampleRate: Double) -> Int {
-        let target = Int((max(sampleRate, 1) / targetHzPerBin).rounded())
+        let safeRate = (sampleRate.isFinite && sampleRate > 0) ? sampleRate : 48_000.0
+        let target = Int((safeRate / targetHzPerBin).rounded())
         var pow2 = 1
         while pow2 < target { pow2 <<= 1 }
         let lower = pow2 >> 1
