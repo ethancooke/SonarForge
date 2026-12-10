@@ -66,18 +66,56 @@ jobs:
           set -o pipefail
           bash Scripts/release.sh
 
+      - name: Prepare draft release notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          NOTES_SRC="Documentation/RELEASE_NOTES_${TAG}.md"
+          NOTES_OUT="build/release/release-notes.md"
+          DMG_SHA=$(awk '{print $1}' build/release/SonarForge-*.dmg.sha256)
+          ZIP_SHA=$(awk '{print $1}' build/release/SonarForge-*.zip.sha256)
+          DMG_NAME=$(basename build/release/SonarForge-*.dmg)
+          ZIP_NAME=$(basename build/release/SonarForge-*.zip)
+
+          if [[ -f "$NOTES_SRC" ]]; then
+            cp "$NOTES_SRC" "$NOTES_OUT"
+            # Fill checksum placeholders if the notes doc hasn't been stamped yet.
+            DMG_SHA="$DMG_SHA" ZIP_SHA="$ZIP_SHA" DMG_NAME="$DMG_NAME" ZIP_NAME="$ZIP_NAME" \
+              /usr/bin/perl -i -pe '
+                s/^(- `\Q$ENV{DMG_NAME}\E`.*?: ).*/$1`$ENV{DMG_SHA}`/;
+                s/^(- `\Q$ENV{ZIP_NAME}\E`.*?: ).*/$1`$ENV{ZIP_SHA}`/;
+              ' "$NOTES_OUT"
+          else
+            cat > "$NOTES_OUT" <<EOF
+          # SonarForge ${TAG}
+
+          Draft — fill in from Documentation/RELEASE_NOTES_TEMPLATE.md before publishing.
+
+          ## Requirements
+
+          - macOS 14.2 or later, Apple Silicon (M1 or newer). No Intel support.
+          - "System Audio Recording" permission (requested on first engine start).
+
+          ## Install
+
+          Open \`${DMG_NAME}\` and drag SonarForge to Applications. Signed and
+          notarized — opens with a single confirmation, no Gatekeeper workaround. A
+          \`.zip\` is also attached as an alternative.
+
+          ## Checksums
+
+          - \`${DMG_NAME}\` — \`shasum -a 256\`: \`${DMG_SHA}\`
+          - \`${ZIP_NAME}\` — \`shasum -a 256\`: \`${ZIP_SHA}\`
+          EOF
+          fi
+
       - name: Create draft release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          name: SonarForge ${{ github.ref_name }}
           draft: true
+          body_path: build/release/release-notes.md
           files: |
             build/release/SonarForge-*.dmg
             build/release/SonarForge-*.dmg.sha256
             build/release/SonarForge-*.zip
             build/release/SonarForge-*.zip.sha256
-          body: |
-            Draft — fill in from Documentation/RELEASE_NOTES_TEMPLATE.md before publishing.
-
-            **Install**: open the `.dmg` and drag SonarForge to Applications. (The `.zip` is provided as an alternative.)
-            **Requirements**: macOS 14.2+, Apple Silicon (M1 or newer).
-            Grant "System Audio Recording" when prompted on first engine start.

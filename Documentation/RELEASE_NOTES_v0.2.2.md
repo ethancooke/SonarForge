@@ -1,6 +1,6 @@
 # SonarForge v0.2.2
 
-> Bug-fix and toolchain parity release — fixes graph editor mouse selection and double-click band creation (#4), overlapping handle dragging, and moves CI release builds onto macOS 26.
+> Focused bug-fix follow-up to v0.2.1 — fixes graph editor mouse editing and double-click band creation (#4), overlapping band selection, and moves release builds to macOS 26.
 
 ## Requirements
 
@@ -9,10 +9,10 @@
 
 ## Fixed / improved
 
-- **Graph editor mouse editing & double-click (#4)** — moved handle `.contentShape(Circle())`, `.onHover`, `DragGesture`, `.contextMenu`, `.help`, and accessibility modifiers *before* `.position()` and bound `DragGesture` to a named graph coordinate space. Previously, `.onHover` after `.position()` expanded the drag hit area across the entire graph on macOS 14/15 SDK builds, causing clicks, drags, and double-clicks anywhere on the graph to grab and move the last band instead of editing the clicked band or adding a new one.
-- **Overlapping band handles** — the currently selected band now renders at a higher z-index, so selecting an earlier band when two bands share coordinates (such as clicking **+ Add Band** twice) drags the selected band rather than always grabbing the last band.
-- **Dev / release SDK parity** — release builds now run on Apple Silicon `macos-26` runners (matching local Xcode 26 builds while keeping the macOS 14.2 deployment target).
-- **Dependencies & build hygiene** — updated `swift-atomics` to `1.3.1`, updated CI actions (`actions/checkout` `v7.0.1`, `softprops/action-gh-release` `v3.0.5`), added graph editor regression tests (`FrequencyResponseEditorTests`), and resolved all Release compiler warnings.
+- **Graph editor mouse editing & double-click (#4)** — clicking or dragging a band handle now edits that band instead of switching to and moving the last band, and double-clicking empty space adds a new band at the cursor as intended.
+- **Overlapping band handles** — selecting a band in the sidebar now brings its handle to the front, so dragging overlapping bands (such as after clicking **+ Add Band** twice) moves the selected band rather than always grabbing the last one.
+- **macOS 26 SDK release builds** — release binaries are now built on Apple Silicon `macos-26` runners (matching local Xcode 26 builds while keeping the macOS 14.2 deployment target).
+- **Dependencies & build hygiene** — updated `swift-atomics` to `1.3.1`, added graph editor regression tests, resolved Release compiler warnings, and added defensive CI timeouts.
 
 ## Known Limitations
 
@@ -39,8 +39,8 @@ notarized — opens with a single confirmation, no Gatekeeper workaround. A
 
 ## Checksums
 
-- `SonarForge-0.2.2.dmg` — `shasum -a 256`: _filled from CI release artifacts_
-- `SonarForge-0.2.2.zip` — `shasum -a 256`: _filled from CI release artifacts_
+- `SonarForge-0.2.2.dmg` — `shasum -a 256`: `c0802dee7f41b2f89cfcbb0319c3c28b9ec689b9280b1f476f58a1de84a87cea`
+- `SonarForge-0.2.2.zip` — `shasum -a 256`: `b4372579b1949898264ce4ce25cb7d7e81aeb77ae15113b96924f59031167133`
 
 ## Attribution
 
