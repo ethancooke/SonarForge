@@ -15,11 +15,6 @@ struct FrequencyZone: Identifiable, Equatable {
     /// What too much boost often does.
     let tooMuch: String
 
-    /// Compact one-liner for tooltips and the live guide badge.
-    var summary: String {
-        "\(name) · \(sounds)"
-    }
-
     var tooltip: String {
         "\(name) (\(formatRange))\n\(sounds)\nToo much: \(tooMuch)"
     }

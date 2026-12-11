@@ -82,26 +82,4 @@ final class WaveformFeed: @unchecked Sendable {
         }
         return generation
     }
-
-    /// Copies L/R into the provided buffers.
-    @discardableResult
-    func copyStereo(left: inout [Float], right: inout [Float]) -> UInt64 {
-        lock.lock()
-        defer { lock.unlock() }
-        let l = snapshot.left
-        let r = snapshot.right
-        if left.count != l.count { left = l } else {
-            for i in l.indices { left[i] = l[i] }
-        }
-        if right.count != r.count { right = r } else {
-            for i in r.indices { right[i] = r[i] }
-        }
-        return generation
-    }
-
-    var currentGeneration: UInt64 {
-        lock.lock()
-        defer { lock.unlock() }
-        return generation
-    }
 }

@@ -19,12 +19,9 @@ public struct BiquadFilter {
 
     public init() {}
 
-    // Convenience accessors used by tests and analysis code.
+    // Coefficient accessors used by the DSP NaN-safety tests.
     public var b0: Double { coefficients.b0 }
-    public var b1: Double { coefficients.b1 }
-    public var b2: Double { coefficients.b2 }
     public var a1: Double { coefficients.a1 }
-    public var a2: Double { coefficients.a2 }
 
     /// Process a single stereo sample pair.
     @inline(__always)
@@ -54,12 +51,6 @@ public struct BiquadFilter {
         flushDenormals()
     }
 
-    /// Reset internal state (call on major discontinuities).
-    public mutating func reset() {
-        z1L = 0; z2L = 0
-        z1R = 0; z2R = 0
-    }
-
     /// Flush subnormal state once per buffer (cheap, avoids denormal slowdowns).
     @inline(__always)
     public mutating func flushDenormals() {
@@ -69,7 +60,8 @@ public struct BiquadFilter {
         if abs(z2R) < 1e-15 { z2R = 0 }
     }
 
-    // MARK: - Coefficient setters (thin wrappers over BiquadCoefficients)
+    // MARK: - Coefficient setters (test convenience; the render path builds
+    // coefficients via `BiquadCoefficients.forBand`)
 
     public mutating func setPeaking(frequency: Double, gainDB: Double, q: Double, sampleRate: Double) {
         coefficients = .peaking(frequency: frequency, gainDB: gainDB, q: q, sampleRate: sampleRate)
@@ -77,21 +69,5 @@ public struct BiquadFilter {
 
     public mutating func setLowShelf(frequency: Double, gainDB: Double, q: Double, sampleRate: Double) {
         coefficients = .lowShelf(frequency: frequency, gainDB: gainDB, q: q, sampleRate: sampleRate)
-    }
-
-    public mutating func setHighShelf(frequency: Double, gainDB: Double, q: Double, sampleRate: Double) {
-        coefficients = .highShelf(frequency: frequency, gainDB: gainDB, q: q, sampleRate: sampleRate)
-    }
-
-    public mutating func setLowPass(frequency: Double, q: Double, sampleRate: Double) {
-        coefficients = .lowPass(frequency: frequency, q: q, sampleRate: sampleRate)
-    }
-
-    public mutating func setHighPass(frequency: Double, q: Double, sampleRate: Double) {
-        coefficients = .highPass(frequency: frequency, q: q, sampleRate: sampleRate)
-    }
-
-    public mutating func setNotch(frequency: Double, q: Double, sampleRate: Double) {
-        coefficients = .notch(frequency: frequency, q: q, sampleRate: sampleRate)
     }
 }

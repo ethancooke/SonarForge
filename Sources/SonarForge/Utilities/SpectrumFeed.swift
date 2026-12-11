@@ -27,18 +27,6 @@ final class SpectrumFeed: @unchecked Sendable {
         publish(pre: [], post: [])
     }
 
-    func copyPost() -> [Float] {
-        lock.lock()
-        defer { lock.unlock() }
-        return postLevels
-    }
-
-    func copyPre() -> [Float] {
-        lock.lock()
-        defer { lock.unlock() }
-        return preLevels
-    }
-
     /// Copies post-EQ bins into `buffer`, reusing storage when the count matches.
     /// Returns the current generation.
     @discardableResult
@@ -68,12 +56,6 @@ final class SpectrumFeed: @unchecked Sendable {
                 buffer[i] = preLevels[i]
             }
         }
-        return generation
-    }
-
-    var currentGeneration: UInt64 {
-        lock.lock()
-        defer { lock.unlock() }
         return generation
     }
 }
