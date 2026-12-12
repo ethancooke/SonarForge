@@ -22,15 +22,47 @@ struct ContentView: View {
 
                 // Single combined control bar above the graph:
                 // Profile + Bypass + A/B on the left, visualizer controls on the right.
+                // ViewThatFits adapts smoothly as the Bands sidebar opens or the window narrows,
+                // preventing horizontal overflow/clipping inside HSplitView.
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        ProfileControlStrip(
-                            selectedBandID: $selectedBandID,
-                            showingAutoEQImport: $showingAutoEQImport,
-                            showingProfileLibrary: $showingProfileLibrary
-                        )
-                        Spacer(minLength: 8)
-                        VisualizerControlStrip()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            ProfileControlStrip(
+                                compact: false,
+                                selectedBandID: $selectedBandID,
+                                showingAutoEQImport: $showingAutoEQImport,
+                                showingProfileLibrary: $showingProfileLibrary
+                            )
+                            Spacer(minLength: 8)
+                            VisualizerControlStrip(compact: false)
+                        }
+
+                        HStack(spacing: 6) {
+                            ProfileControlStrip(
+                                compact: true,
+                                selectedBandID: $selectedBandID,
+                                showingAutoEQImport: $showingAutoEQImport,
+                                showingProfileLibrary: $showingProfileLibrary
+                            )
+                            Spacer(minLength: 6)
+                            VisualizerControlStrip(compact: true)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                ProfileControlStrip(
+                                    compact: true,
+                                    selectedBandID: $selectedBandID,
+                                    showingAutoEQImport: $showingAutoEQImport,
+                                    showingProfileLibrary: $showingProfileLibrary
+                                )
+                                Spacer(minLength: 0)
+                            }
+                            HStack(spacing: 6) {
+                                VisualizerControlStrip(compact: false)
+                                Spacer(minLength: 0)
+                            }
+                        }
                     }
                     ProfileMetadataStrip()
                 }
@@ -44,9 +76,9 @@ struct ContentView: View {
                 // re-render the canvas, toolbar, or band list.
                 HStack(alignment: .top, spacing: 12) {
                     GainStagingPanel()
-                        .frame(minWidth: 230, maxWidth: .infinity)
+                        .frame(minWidth: 195, maxWidth: .infinity)
                     CrossfeedPanel()
-                        .frame(minWidth: 180, idealWidth: 250, maxWidth: 340)
+                        .frame(minWidth: 155, idealWidth: 240, maxWidth: 340)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal)
@@ -81,8 +113,7 @@ struct ContentView: View {
                     }
                     .padding(.bottom, 8)
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 10)
+                .padding(.horizontal, 12)
                 .frame(width: 356)
             }
         }
@@ -176,6 +207,7 @@ struct ContentView: View {
 /// Profile picker (with secondary actions tucked inside), Bypass, and A/B.
 struct ProfileControlStrip: View {
     @Environment(AppModel.self) private var appModel
+    let compact: Bool
     @Binding var selectedBandID: UUID?
     @Binding var showingAutoEQImport: Bool
     @Binding var showingProfileLibrary: Bool
@@ -186,7 +218,7 @@ struct ProfileControlStrip: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: compact ? 6 : 8) {
             Menu {
                 ForEach(appModel.profileManager.profiles) { profile in
                     Button {
@@ -220,8 +252,9 @@ struct ProfileControlStrip: View {
                 Text(appModel.currentProfile.name)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .frame(maxWidth: compact ? 112 : 168, alignment: .leading)
             }
-            .frame(minWidth: 120, maxWidth: 190)
+            .fixedSize()
             .accessibilityLabel("Active profile: \(appModel.currentProfile.name)")
             .help("Switch the active EQ profile, reset to Flat, or import from AutoEQ.")
 
@@ -324,12 +357,14 @@ struct VisualizerControlStrip: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.openWindow) private var openWindow
     @AppStorage("visualizationStyle") private var styleRaw = VisualizationStyle.curve.rawValue
+    let compact: Bool
 
     var body: some View {
         @Bindable var model = appModel
         let vizOn = model.visualizationsEnabled
+        let currentStyle = VisualizationStyle.resolved(styleRaw)
 
-        HStack(spacing: 6) {
+        HStack(spacing: compact ? 4 : 6) {
             Toggle(isOn: $model.visualizationsEnabled) {
                 Image(systemName: vizOn ? "eye" : "eye.slash")
             }
@@ -339,15 +374,26 @@ struct VisualizerControlStrip: View {
                   ? "Turn off spectrum analysis and all visualizers to save CPU and battery. EQ audio is unaffected."
                   : "Turn on spectrum analysis and visualizers.")
 
-            Picker("Visualization", selection: $styleRaw) {
+            Menu {
                 ForEach(VisualizationStyle.menuCases) { option in
-                    Label(option.displayName, systemImage: option.systemImage).tag(option.rawValue)
+                    Button {
+                        styleRaw = option.rawValue
+                    } label: {
+                        if option == currentStyle {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Label(option.displayName, systemImage: option.systemImage)
+                        }
+                    }
                 }
+            } label: {
+                Label(compact ? currentStyle.shortDisplayName : currentStyle.displayName,
+                      systemImage: currentStyle.systemImage)
+                    .lineLimit(1)
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
             .fixedSize()
             .disabled(!vizOn)
+            .accessibilityLabel("Visualization: \(currentStyle.displayName)")
             .help(vizOn ? "Choose how to visualize the playing audio" : "Enable visualizations to change mode")
 
             Button {
@@ -437,7 +483,7 @@ struct GainStagingPanel: View {
                         Text("Preamp")
                     }
                     .labelsHidden()
-                    .frame(minWidth: 80, maxWidth: .infinity)
+                    .frame(minWidth: 50, maxWidth: .infinity)
                     .accessibilityLabel("Preamp")
                     .accessibilityValue(String(format: "%+.1f decibels", preamp))
                     .help("Pre-EQ gain. Lower this to create headroom — "
@@ -470,7 +516,7 @@ struct GainStagingPanel: View {
                         Text("Output Gain")
                     }
                     .labelsHidden()
-                    .frame(minWidth: 80, maxWidth: .infinity)
+                    .frame(minWidth: 50, maxWidth: .infinity)
                     .accessibilityLabel("Output gain")
                     .accessibilityValue(String(format: "%+.1f decibels", outputGain))
                     .help("Master volume trim applied after the EQ, before the output device. "
@@ -490,7 +536,7 @@ struct GainStagingPanel: View {
                         .foregroundStyle(.secondary)
                         .gridColumnAlignment(.trailing)
                     OutputLevelMeter()
-                        .frame(minWidth: 80, maxWidth: .infinity)
+                        .frame(minWidth: 50, maxWidth: .infinity)
                         .frame(height: 9)
                     OutputClipBadge()
                         .frame(width: 58, alignment: .trailing)
@@ -662,7 +708,7 @@ struct CrossfeedPanel: View {
                         Text("Crossfeed Amount")
                     }
                     .labelsHidden()
-                    .frame(minWidth: 60, maxWidth: .infinity)
+                    .frame(minWidth: 45, maxWidth: .infinity)
                     .disabled(!enabled)
                     .accessibilityLabel("Crossfeed amount")
                     .accessibilityValue("\(Int((amount * 100).rounded())) percent")
@@ -759,16 +805,17 @@ struct BandListEditor: View {
 
     var body: some View {
         // Column headers once, instead of cramped per-row unit labels.
-        HStack(spacing: 6) {
-            Text("Type").frame(width: 110, alignment: .leading)
-            Text("Hz").frame(width: 60, alignment: .center)
-            Text("dB").frame(width: 48, alignment: .center)
-            Text("Q").frame(width: 48, alignment: .center)
-            Spacer()
+        HStack(spacing: 5) {
+            Text("Type").frame(width: 102, alignment: .leading)
+            Text("Hz").frame(width: 58, alignment: .center)
+            Text("dB").frame(width: 46, alignment: .center)
+            Text("Q").frame(width: 46, alignment: .center)
+            Spacer(minLength: 4)
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 6)
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
         .accessibilityHidden(true)
 
         // ScrollView + LazyVStack, deliberately not List: the AppKit-backed
@@ -779,7 +826,8 @@ struct BandListEditor: View {
                 ForEach(Array(appModel.currentProfile.bands.enumerated()), id: \.element.id) { index, band in
                     row(index: index, band: band)
                         .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
+                        .padding(.leading, 10)
+                        .padding(.trailing, 8)
                         .background(
                             selectedBandID == band.id ? BandPalette.color(forFrequency: band.frequency).opacity(0.14) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 5)
@@ -790,6 +838,7 @@ struct BandListEditor: View {
                                 .fill(BandPalette.color(forFrequency: band.frequency))
                                 .frame(width: 3)
                                 .padding(.vertical, 4)
+                                .padding(.leading, 2)
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { selectedBandID = band.id }
@@ -807,7 +856,7 @@ struct BandListEditor: View {
     @ViewBuilder
     private func row(index: Int, band: EQBand) -> some View {
         let gainUnused = band.type == .lowPass || band.type == .highPass || band.type == .notch
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             // Units live in the column header row above the list — inline unit
             // labels wrapped vertically at this width and read as clutter.
             Picker("", selection: binding(index, \.type)) {
@@ -816,14 +865,14 @@ struct BandListEditor: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 110)
+            .frame(width: 102)
             .accessibilityLabel("Band \(index + 1) filter type")
 
             bandNumericField(
                 "Hz",
                 value: binding(index, \.frequency),
                 format: .number.precision(.fractionLength(0)),
-                width: 60,
+                width: 58,
                 accessibilityLabel: "Band \(index + 1) frequency in hertz"
             )
 
@@ -831,7 +880,7 @@ struct BandListEditor: View {
                 "dB",
                 value: binding(index, \.gain),
                 format: .number.precision(.fractionLength(1)),
-                width: 48,
+                width: 46,
                 accessibilityLabel: "Band \(index + 1) gain in decibels"
             )
             .disabled(gainUnused)
@@ -841,11 +890,11 @@ struct BandListEditor: View {
                 "Q",
                 value: binding(index, \.q),
                 format: .number.precision(.fractionLength(2)),
-                width: 48,
+                width: 46,
                 accessibilityLabel: "Band \(index + 1) Q factor"
             )
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Button {
                 if selectedBandID == band.id { selectedBandID = nil }
@@ -854,6 +903,7 @@ struct BandListEditor: View {
                 Image(systemName: "minus.circle")
             }
             .buttonStyle(.plain)
+            .fixedSize()
             .help("Remove band")
             .accessibilityLabel("Remove band \(index + 1)")
         }

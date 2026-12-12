@@ -29,12 +29,19 @@ final class SpectrumVisualizerNSView: NSView {
     private var lastFrameTime: CFTimeInterval = 0
     private var renderScheduled = false
     private static let minFrameInterval: CFTimeInterval = 1.0 / 30.0
-    /// Cap raster size so Retina panes don't spend 10+ ms/frame on CPU fills
-    /// while the main thread is busy with slider tracking.
-    private static let maxRasterLongEdge: CGFloat = 560
+    /// Cap raster pixel buffer so huge 5K/6K fullscreen pop-outs stay bounded on
+    /// CPU while normal Retina panes render at full 1:1 native backing scale.
+    private static let maxRasterLongEdge: CGFloat = 2560
+    /// CRT phosphor runs a per-pixel decay loop in Swift — keep its internal
+    /// pixel grid retro-sized while scanlines/layer stay Retina crisp.
+    private static let crtMaxPhosphorLongEdge: CGFloat = 560
     private static let renderQueueKey = DispatchSpecificKey<UInt8>()
+    private static let deviceRGB = CGColorSpaceCreateDeviceRGB()
 
     // Render-queue state.
+    private var currentRenderScale: CGFloat = 2
+    private var lastCurveRenderedSize: CGSize = .zero
+    private var lastCurveRenderedScale: CGFloat = 0
     private var levels: [Float] = []
     /// Pre-EQ bins for `.curveTraces` (Frequency Response overlay).
     private var preLevels: [Float] = []
@@ -81,9 +88,10 @@ final class SpectrumVisualizerNSView: NSView {
     private var matrixCellH: Float = 14
     private var matrixFrame: Int = 0
 
-    // Cross-thread state (main writes size/feed/mode/paused; render queue reads).
+    // Cross-thread state (main writes size/scale/feed/mode/paused; render queue reads).
     private let stateLock = NSLock()
-    private var pixelSize: CGSize = .zero
+    private var pointSize: CGSize = .zero
+    private var backingScale: CGFloat = 2
     private var forcePaused = false   // explicit stop() / dismantle
     private var _spectrumFeed: SpectrumFeed?
     private var _waveformFeed: WaveformFeed?
@@ -163,6 +171,8 @@ final class SpectrumVisualizerNSView: NSView {
             self.levels.removeAll(keepingCapacity: true)
             self.preLevels.removeAll(keepingCapacity: true)
             self.lastSpectrumGeneration = 0
+            self.lastCurveRenderedSize = .zero
+            self.lastCurveRenderedScale = 0
             self.waveSamples.removeAll(keepingCapacity: true)
             self.waveLeft.removeAll(keepingCapacity: true)
             self.waveRight.removeAll(keepingCapacity: true)
@@ -212,6 +222,10 @@ final class SpectrumVisualizerNSView: NSView {
     func stop() {
         stateLock.lock(); forcePaused = true; stateLock.unlock()
         stopDrivers()
+        renderQueue.async { [weak self] in
+            self?.lastCurveRenderedSize = .zero
+            self?.lastCurveRenderedScale = 0
+        }
         // Clear presented frame so a remounted sibling (e.g. Reactor) never
         // briefly shows the last particles/bars frame underneath.
         CATransaction.begin()
@@ -247,10 +261,11 @@ final class SpectrumVisualizerNSView: NSView {
 
     private func updatePixelSize() {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let size = CGSize(width: max(bounds.width * scale, 1),
-                          height: max(bounds.height * scale, 1))
+        let points = CGSize(width: max(bounds.width, 1),
+                            height: max(bounds.height, 1))
         stateLock.lock()
-        pixelSize = size
+        pointSize = points
+        backingScale = scale
         stateLock.unlock()
         if let layer {
             layer.contentsScale = scale
@@ -361,7 +376,8 @@ final class SpectrumVisualizerNSView: NSView {
         stateLock.lock()
         renderScheduled = false
         let forced = forcePaused
-        let size = pixelSize
+        let points = pointSize
+        let scale = backingScale
         let spectrum = _spectrumFeed
         let waveform = _waveformFeed
         let visible = cachedWindowVisible
@@ -373,16 +389,15 @@ final class SpectrumVisualizerNSView: NSView {
         if now - lastFrameTime < Self.minFrameInterval { return }
         lastFrameTime = now
 
-        // Downscale raster target — layer.contentsGravity scales it back up.
-        var rasterSize = size
-        let longEdge = max(size.width, size.height)
-        if longEdge > Self.maxRasterLongEdge {
-            let scale = Self.maxRasterLongEdge / longEdge
-            rasterSize = CGSize(width: max(2, size.width * scale),
-                                height: max(2, size.height * scale))
-        }
+        // Render in logical points at full native Retina scale, only capping
+        // effective pixel scale on giant 5K/6K fullscreen panes.
+        let desiredLongEdge = max(points.width, points.height) * scale
+        let effectiveScale = desiredLongEdge > Self.maxRasterLongEdge
+            ? scale * (Self.maxRasterLongEdge / desiredLongEdge)
+            : scale
+        currentRenderScale = max(effectiveScale, 1)
 
-        guard let image = rasterize(size: rasterSize, mode: activeMode,
+        guard let image = rasterize(size: points, mode: activeMode,
                                     spectrum: spectrum, waveform: waveform) else { return }
         // Present off the main thread. Pure `contents` swaps with actions
         // disabled do not need the main run loop — critical during slider
@@ -439,7 +454,14 @@ final class SpectrumVisualizerNSView: NSView {
             // tracking does not freeze the Frequency Response spectrum.
             let gen = spectrum?.copyPost(into: &levels) ?? 0
             _ = spectrum?.copyPre(into: &preLevels)
+            if gen == lastSpectrumGeneration,
+               size == lastCurveRenderedSize,
+               currentRenderScale == lastCurveRenderedScale {
+                return nil
+            }
             lastSpectrumGeneration = gen
+            lastCurveRenderedSize = size
+            lastCurveRenderedScale = currentRenderScale
             return drawCurveTraces(size: size)
         case .oscilloscope:
             _ = waveform?.copySamples(into: &waveSamples)
@@ -570,18 +592,18 @@ final class SpectrumVisualizerNSView: NSView {
         return withContext(size: size) { ctx, w, h in
             // Faint dB gridlines every 20 dB (−80…−20), same as SpectrumView.
             // withContext is bottom-left origin: 0 dB (norm 1) → y = h (top).
-            ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.15).cgColor)
-            ctx.setLineWidth(1)
+            ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.14).cgColor)
+            ctx.setLineWidth(0.5)
             for db in stride(from: Float(-80), through: -20, by: 20) {
-                let y = CGFloat(VizScale.normFloat(db)) * h
+                let y = (CGFloat(VizScale.normFloat(db)) * h).rounded() + 0.25
                 ctx.move(to: CGPoint(x: 0, y: y))
                 ctx.addLine(to: CGPoint(x: w, y: y))
             }
             ctx.strokePath()
 
             if preLevels.count > 1 {
-                ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.6).cgColor)
-                ctx.setLineWidth(1)
+                ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.55).cgColor)
+                ctx.setLineWidth(1.0)
                 ctx.setLineJoin(.round)
                 ctx.setLineCap(.round)
                 addSpectrumPolyline(ctx: ctx, levels: preLevels, w: w, h: h)
@@ -589,7 +611,7 @@ final class SpectrumVisualizerNSView: NSView {
             }
             if levels.count > 1 {
                 ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-                ctx.setLineWidth(1.5)
+                ctx.setLineWidth(1.75)
                 ctx.setLineJoin(.round)
                 ctx.setLineCap(.round)
                 addSpectrumPolyline(ctx: ctx, levels: levels, w: w, h: h)
@@ -781,8 +803,12 @@ final class SpectrumVisualizerNSView: NSView {
     }
 
     private func drawCRT(size: CGSize) -> CGImage? {
-        let w = Int(size.width.rounded(.down))
-        let h = Int(size.height.rounded(.down))
+        let longEdge = max(size.width, size.height)
+        let phosphorScale = longEdge > Self.crtMaxPhosphorLongEdge
+            ? Self.crtMaxPhosphorLongEdge / longEdge
+            : 1.0
+        let w = Int((size.width * phosphorScale).rounded(.down))
+        let h = Int((size.height * phosphorScale).rounded(.down))
         guard w > 2, h > 2 else { return nil }
 
         if phosphorW != w || phosphorH != h || phosphorPixels.count != w * h {
@@ -1250,16 +1276,17 @@ final class SpectrumVisualizerNSView: NSView {
             let cy = plotBottom + plotH * 0.5
             let radius = sideLen * 0.38
 
-            // Balance bar at top of view.
+            // Balance bar at top of view (capped so wide windows stay sleek).
+            let barW = min(w * 0.76, 520)
             drawBalanceBar(ctx, balance: balanceSmoothed,
-                           in: CGRect(x: w * 0.12, y: h - pad - balH, width: w * 0.76, height: balH))
+                           in: CGRect(x: (w - barW) * 0.5, y: h - pad - balH, width: barW, height: balH))
 
             // Plot disc.
             ctx.setFillColor(NSColor.black.withAlphaComponent(0.22).cgColor)
             ctx.fillEllipse(in: CGRect(x: cx - radius, y: cy - radius,
                                        width: radius * 2, height: radius * 2))
             ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.4).cgColor)
-            ctx.setLineWidth(1)
+            ctx.setLineWidth(0.75)
             // Mid axis (vertical) + Side axis (horizontal).
             ctx.move(to: CGPoint(x: cx, y: cy - radius))
             ctx.addLine(to: CGPoint(x: cx, y: cy + radius))
@@ -1375,13 +1402,15 @@ final class SpectrumVisualizerNSView: NSView {
         return withContext(size: size) { ctx, w, h in
             let r = corrSmoothed
             let bal = balanceSmoothed
-            let pad: CGFloat = 12
+            let pad: CGFloat = 14
+            let contentW = min(w - pad * 2, 640)
+            let contentX = (w - contentW) * 0.5
 
-            // Fixed vertical bands (top → bottom in view space). Avoids stacked
-            // captions colliding when the pane is short.
+            // Fixed vertical bands (top → bottom in view space), centered
+            // vertically when the pane is taller than the readout stack.
             // CG y: band bottom = h - topOffset - bandHeight
             func bandRect(top: CGFloat, height: CGFloat) -> CGRect {
-                CGRect(x: pad, y: h - top - height, width: w - pad * 2, height: height)
+                CGRect(x: contentX, y: h - top - height, width: contentW, height: height)
             }
 
             let titleH: CGFloat = 18
@@ -1390,7 +1419,9 @@ final class SpectrumVisualizerNSView: NSView {
             let captionH: CGFloat = 16
             let gap: CGFloat = 8
 
-            var top: CGFloat = pad
+            let stackH = (titleH + 2) + (valueH + 2) + (captionH + 4) + (barH + 2) + (captionH + gap + 6)
+                + (titleH + 2) + (valueH + 4) + (barH + 2) + captionH + gap + 24
+            var top: CGFloat = max(pad, (h - stackH) * 0.5)
 
             // Section 1 — Correlation
             drawCenteredLabel(ctx, "Correlation (waveform shape L vs R)",
@@ -1568,8 +1599,8 @@ final class SpectrumVisualizerNSView: NSView {
         let ns = NSAttributedString(string: string, attributes: attrs)
         let line = CTLineCreateWithAttributedString(ns)
         let bounds = CTLineGetBoundsWithOptions(line, [])
-        let x = rect.midX - bounds.width * 0.5
-        let y = rect.midY - bounds.height * 0.5
+        let x = rect.midX - bounds.width * 0.5 - bounds.minX
+        let y = rect.midY - bounds.height * 0.5 - bounds.minY
         ctx.saveGState()
         ctx.textPosition = CGPoint(x: x, y: y)
         CTLineDraw(line, ctx)
@@ -1619,29 +1650,32 @@ final class SpectrumVisualizerNSView: NSView {
 
     // MARK: CG helpers
 
-    /// Bottom-left origin context matching Core Graphics defaults.
+    /// Bottom-left origin context in logical points, backed at native Retina
+    /// resolution (`currentRenderScale`) with CoreGraphics-managed memory
+    /// (avoids an extra heap copy on `makeImage()`).
     private func withContext(size: CGSize, draw: (CGContext, CGFloat, CGFloat) -> Void) -> CGImage? {
-        let w = Int(size.width.rounded(.down))
-        let h = Int(size.height.rounded(.down))
-        guard w > 0, h > 0 else { return nil }
-        let bytesPerRow = w * 4
-        var data = [UInt8](repeating: 0, count: bytesPerRow * h)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let scale = currentRenderScale
+        let wPx = Int((size.width * scale).rounded())
+        let hPx = Int((size.height * scale).rounded())
+        guard wPx > 0, hPx > 0 else { return nil }
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        return data.withUnsafeMutableBytes { raw -> CGImage? in
-            guard let base = raw.baseAddress else { return nil }
-            guard let ctx = CGContext(
-                data: base,
-                width: w,
-                height: h,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            ) else { return nil }
-            draw(ctx, CGFloat(w), CGFloat(h))
-            return ctx.makeImage()
-        }
+        guard let ctx = CGContext(
+            data: nil,
+            width: wPx,
+            height: hPx,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: Self.deviceRGB,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        ctx.scaleBy(x: CGFloat(wPx) / size.width, y: CGFloat(hPx) / size.height)
+        ctx.setShouldAntialias(true)
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldSmoothFonts(false)
+        ctx.setAllowsFontSubpixelPositioning(true)
+        ctx.setShouldSubpixelPositionFonts(true)
+        draw(ctx, size.width, size.height)
+        return ctx.makeImage()
     }
 
     private func makeBGRAImage(pixels: [UInt32], width: Int, height: Int) -> CGImage? {

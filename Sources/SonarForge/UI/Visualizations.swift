@@ -45,6 +45,27 @@ enum VisualizationStyle: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Shorter label for narrow panes (e.g. when the Bands sidebar is open).
+    var shortDisplayName: String {
+        switch self {
+        case .curve:        "EQ Curve"
+        case .bars:         "Bars"
+        case .mirroredBars: "Mirrored"
+        case .ghostBars:    "Ghost"
+        case .polar:        "Polar"
+        case .ledBars:      "LED"
+        case .spectrogram:  "Spectro"
+        case .oscilloscope: "Scope"
+        case .crt:          "CRT"
+        case .vectorscope:  "Vector"
+        case .correlation:  "Corr"
+        case .vuMeters:     "VU / PPM"
+        case .particles:    "Particles"
+        case .matrix:       "Matrix"
+        case .reactor:      "Reactor"
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .curve:         "waveform.path"
