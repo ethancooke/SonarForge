@@ -46,8 +46,8 @@ notarized — opens with a single confirmation, no Gatekeeper workaround. A
 
 ## Checksums
 
-- `SonarForge-0.3.0.dmg` — `shasum -a 256`: `TBD`
-- `SonarForge-0.3.0.zip` — `shasum -a 256`: `TBD`
+- `SonarForge-0.3.0.dmg` — `shasum -a 256`: `6df5f57ca699e0c288a47a867891a06801e49161679946a576840486cbad69a6`
+- `SonarForge-0.3.0.zip` — `shasum -a 256`: `08244fffdde1e6bea289459704a07315480b8d5fedf3f0226daf3495246547a3`
 
 ## Attribution
 
