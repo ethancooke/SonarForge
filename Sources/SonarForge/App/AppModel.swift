@@ -76,6 +76,15 @@ final class AppModel {
     @ObservationIgnored private var outputLevelTimer: Timer?
     @ObservationIgnored private var clipHoldUntil: Date?
 
+    // MARK: - Input liveness ("running but deaf" detection)
+
+    /// What the running engine is actually receiving. `.unknown` whenever the
+    /// engine is not running. Written only on change (cheap for observers).
+    private(set) var inputSignalStatus: InputSignalStatus = .unknown
+    private static let inputSignalPollInterval: TimeInterval = 0.5
+    @ObservationIgnored private var inputSignalTimer: Timer?
+    @ObservationIgnored private var inputSignalMonitor = InputSignalMonitor(now: Date())
+
     // MARK: - Output device selection
 
     var outputDevices: [AudioOutputDevice] = []
@@ -157,6 +166,7 @@ final class AppModel {
                 guard let self else { return }
                 self.engineState = newState
                 self.syncOutputLevelPolling(for: newState)
+                self.syncInputSignalPolling(for: newState)
             }
         }
         // Debug/automation hook: `--debug-log-spectrum` logs the loudest bin's
@@ -491,6 +501,40 @@ final class AppModel {
 
     func toggleEngine() {
         if isProcessing { stopEngine() } else { startEngine() }
+    }
+
+    // MARK: - Input liveness polling
+
+    /// Low-rate (2 Hz) poll while running, independent of window visibility so
+    /// the menu-bar status stays honest too. Never touches the render thread
+    /// beyond two relaxed atomic loads.
+    private func syncInputSignalPolling(for state: AudioEngineState) {
+        guard state == .running else {
+            inputSignalTimer?.invalidate()
+            inputSignalTimer = nil
+            setInputSignalStatus(.unknown)
+            return
+        }
+        guard inputSignalTimer == nil else { return }
+        inputSignalMonitor.reset(now: Date())
+        _ = inputSignalMonitor.observe(audioEngine.inputActivity(), now: Date())
+        let timer = Timer(timeInterval: Self.inputSignalPollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pollInputSignal()
+            }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        inputSignalTimer = timer
+    }
+
+    private func pollInputSignal() {
+        let status = inputSignalMonitor.observe(audioEngine.inputActivity(), now: Date())
+        setInputSignalStatus(status)
+    }
+
+    private func setInputSignalStatus(_ status: InputSignalStatus) {
+        if inputSignalStatus != status { inputSignalStatus = status }
     }
 
     /// Troubleshooting escape hatch (Chunk 6.1): full teardown + rebuild of the

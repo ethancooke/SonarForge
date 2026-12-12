@@ -6,174 +6,99 @@ struct ContentView: View {
     @State private var showingAutoEQImport = false
     @State private var selectedBandID: UUID?
     @State private var dropErrorMessage: String?
-    /// Band sidebar visibility (persisted). The sidebar stays mounted and
-    /// animates its width — destroying/recreating the AppKit-backed List on
-    /// every toggle is what made earlier collapse attempts feel laggy.
+    /// Band sidebar visibility (persisted).
     @AppStorage("showBandsPanel") private var showBandsPanel = true
 
     var body: some View {
         @Bindable var model = appModel
 
         HSplitView {
-            // Left / main editor area
-            VStack(spacing: 12) {
-                // Engine lifecycle (start/stop/reset) and output device selection.
-                AudioEnginePanel()
+            // Left / main canvas-first editor area
+            VStack(spacing: 10) {
+                // On-demand status banner (idle / starting / failed / no-input).
+                // Collapses to zero height when the engine is running normally.
+                EngineStatusBanner()
                     .padding(.horizontal)
-                    .padding(.top, 8)
 
-                // Observation-isolated: Pre/Post/Legend toggles re-render only
-                // this pane, never the band list, sliders, or engine panel.
-                FrequencyPane(selectedBandID: $selectedBandID)
-
-                VStack(alignment: .leading, spacing: 8) {
+                // Single combined control bar above the graph:
+                // Profile + Bypass + A/B on the left, visualizer controls on the right.
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text("Profile")
-                            .font(.subheadline)
-                        Menu(appModel.currentProfile.name) {
-                            ForEach(appModel.profileManager.profiles) { profile in
-                                Button {
-                                    appModel.selectProfile(id: profile.id)
-                                } label: {
-                                    if profile.id == appModel.profileManager.activeProfileID {
-                                        Label(profile.name, systemImage: "checkmark")
-                                    } else {
-                                        Text(profile.name)
-                                    }
-                                }
-                            }
-                        }
-                        .fixedSize()
-                        .help("Switch the active EQ profile. Manage and import profiles from the Profiles button in the toolbar.")
-                        if appModel.currentProfile.isFactory {
-                            Label("Built-in", systemImage: "lock.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .labelStyle(.titleAndIcon)
-                        }
-                        if appModel.currentProfile.isFactory,
-                           appModel.profileManager.isFactoryModified(appModel.currentProfile.id) {
-                            Button("Reset to Default") {
-                                appModel.resetFactoryPreset(id: appModel.currentProfile.id)
-                            }
-                            .font(.caption)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
+                        ProfileControlStrip(
+                            selectedBandID: $selectedBandID,
+                            showingAutoEQImport: $showingAutoEQImport,
+                            showingProfileLibrary: $showingProfileLibrary
+                        )
+                        Spacer(minLength: 8)
+                        VisualizerControlStrip()
                     }
-                    // Attribution is mandatory and always visible for imported
-                    // profiles (D-006 / AutoEQ licensing courtesy).
-                    if let attribution = appModel.currentProfile.sourceAttribution {
-                        Label(attribution, systemImage: "person.text.rectangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let notes = appModel.currentProfile.notes {
-                        Text(notes)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-
-                    HStack {
-                        Button(appModel.isBypassed ? "Bypass (ON)" : "Bypass") {
-                            appModel.toggleBypass()
-                        }
-                        .tint(appModel.isBypassed ? .orange : .accentColor)
-                        .help("Plays unprocessed system audio — no EQ, crossfeed, or gain trim.")
-
-                        Picker("A/B compare", selection: Binding(
-                            get: { appModel.showingB },
-                            set: { showB in if showB != appModel.showingB { appModel.swapAB() } }
-                        )) {
-                            Text("A").tag(false)
-                            Text("B").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
-                        .help("Compare two profiles by ear. Pick a profile while on A, "
-                              + "switch to B and pick another, then toggle A/B to compare.")
-
-                        Spacer()
-
-                        Button("Import AutoEQ…") { showingAutoEQImport = true }
-                            .help("Import a headphone correction from the AutoEQ project")
-                        Button("Reset to Flat") {
-                            selectedBandID = nil
-                            if appModel.profileManager.profiles.contains(where: { $0.id == FactoryPresetID.flat }) {
-                                appModel.selectProfile(id: FactoryPresetID.flat)
-                            } else {
-                                appModel.loadProfile(.flat)
-                            }
-                        }
-                        .help("Switch to the neutral Flat profile")
-                    }
-
-                    // Isolated leaves: slider drags only re-render these panels,
-                    // not ContentView + FrequencyPane (which froze bars/LED).
-                    GainStagingPanel()
-                    CrossfeedPanel()
+                    ProfileMetadataStrip()
                 }
                 .padding(.horizontal)
 
-                Spacer()
+                // Hero EQ + spectrum canvas: fills all remaining vertical space.
+                FrequencyPane(selectedBandID: $selectedBandID)
+                    .padding(.horizontal)
+
+                // Compact 2-column footer: isolated leaves so slider drags never
+                // re-render the canvas, toolbar, or band list.
+                HStack(alignment: .top, spacing: 12) {
+                    GainStagingPanel()
+                        .frame(minWidth: 230, maxWidth: .infinity)
+                    CrossfeedPanel()
+                        .frame(minWidth: 180, idealWidth: 250, maxWidth: 340)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal)
+                .padding(.bottom, 12)
             }
-            // Lower than the content's natural width on purpose: when the window
-            // is narrow enough that HSplitView squeezes this pane, a high minWidth
-            // forces the content wider than the pane and it overflows (clips) on
-            // both sides. A lower floor lets the row compress to fit instead.
+            .padding(.top, 8)
+            // Lower than the content's natural width on purpose so HSplitView
+            // compresses gracefully rather than clipping on narrow windows.
             .frame(minWidth: 440)
 
-            // Right sidebar — numeric band editor. The collapse lives INSIDE this
-            // HSplitView pane: AppKit split panes are independent layout worlds,
-            // so toggling here never re-measures the left pane, and left-pane
-            // toggles never re-measure these rows (that cross-measurement was the
-            // lag — see commit message).
+            // Right sidebar — numeric band editor. AppKit split panes are
+            // independent layout worlds, keeping sidebar toggles smooth.
             if showBandsPanel {
-            // Fixed-width sidebar: the pane is exactly as wide as the editor needs,
-            // so there's no dead space on the right and the rows aren't stretched.
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Bands")
-                    .font(.headline)
-                    .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Bands")
+                        .font(.headline)
+                        .padding(.top, 4)
 
-                BandListEditor(selectedBandID: $selectedBandID)
+                    BandListEditor(selectedBandID: $selectedBandID)
 
-                HStack {
-                    Button("+ Add Band") {
-                        if let added = appModel.addBand(EQBand(type: .peaking, frequency: 1000, gain: 0, q: 1.0)) {
-                            selectedBandID = added.id
+                    HStack {
+                        Button("+ Add Band") {
+                            if let added = appModel.addBand(EQBand(type: .peaking, frequency: 1000, gain: 0, q: 1.0)) {
+                                selectedBandID = added.id
+                            }
                         }
+                        .disabled(appModel.currentProfile.bands.count >= RealtimeParametricEQ.maxBands)
+                        .help(appModel.currentProfile.bands.count >= RealtimeParametricEQ.maxBands
+                              ? "Maximum of \(RealtimeParametricEQ.maxBands) bands reached"
+                              : "Add a peaking EQ band at 1 kHz")
+                        Spacer()
                     }
-                    .disabled(appModel.currentProfile.bands.count >= RealtimeParametricEQ.maxBands)
-                    Spacer()
+                    .padding(.bottom, 8)
                 }
-                .padding(.bottom, 8)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 10)
-            .frame(width: 356)
-            } else {
-                // Slim reveal strip so the panel is rediscoverable without the toolbar.
-                VStack {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { showBandsPanel = true }
-                    } label: {
-                        Image(systemName: "sidebar.trailing")
-                    }
-                    .buttonStyle(.plain)
-                    .help("Show the bands panel")
-                    .accessibilityLabel("Show bands panel")
-                    .padding(.top, 10)
-                    Spacer()
-                }
-                .frame(width: 24)
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .frame(width: 356)
             }
         }
         .navigationTitle("SonarForge")
         .toolbar {
-            ToolbarItem {
+            ToolbarItem(placement: .principal) {
+                EngineToolbarControls()
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    showingProfileLibrary = true
+                } label: {
+                    Label("Profiles", systemImage: "list.bullet")
+                }
+                .help("Manage profiles (create, rename, import, export)")
+
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) { showBandsPanel.toggle() }
                 } label: {
@@ -181,14 +106,6 @@ struct ContentView: View {
                 }
                 .help(showBandsPanel ? "Hide the bands panel" : "Show the bands panel")
                 .accessibilityLabel(showBandsPanel ? "Hide bands panel" : "Show bands panel")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingProfileLibrary = true
-                } label: {
-                    Label("Profiles", systemImage: "list.bullet")
-                }
-                .help("Manage profiles (create, rename, import, export)")
             }
         }
         .sheet(isPresented: $showingProfileLibrary) {
@@ -255,11 +172,243 @@ struct ContentView: View {
     }
 }
 
+/// Primary listening controls on the left of the graph header:
+/// Profile picker (with secondary actions tucked inside), Bypass, and A/B.
+struct ProfileControlStrip: View {
+    @Environment(AppModel.self) private var appModel
+    @Binding var selectedBandID: UUID?
+    @Binding var showingAutoEQImport: Bool
+    @Binding var showingProfileLibrary: Bool
+
+    private var isFactoryModified: Bool {
+        appModel.currentProfile.isFactory
+            && appModel.profileManager.isFactoryModified(appModel.currentProfile.id)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(appModel.profileManager.profiles) { profile in
+                    Button {
+                        appModel.selectProfile(id: profile.id)
+                    } label: {
+                        if profile.id == appModel.profileManager.activeProfileID {
+                            Label(profile.name, systemImage: "checkmark")
+                        } else {
+                            Text(profile.name)
+                        }
+                    }
+                }
+                Divider()
+                if isFactoryModified {
+                    Button("Reset Preset to Default") {
+                        appModel.resetFactoryPreset(id: appModel.currentProfile.id)
+                    }
+                }
+                Button("Reset to Flat") {
+                    selectedBandID = nil
+                    if appModel.profileManager.profiles.contains(where: { $0.id == FactoryPresetID.flat }) {
+                        appModel.selectProfile(id: FactoryPresetID.flat)
+                    } else {
+                        appModel.loadProfile(.flat)
+                    }
+                }
+                Divider()
+                Button("Import AutoEQ…") { showingAutoEQImport = true }
+                Button("Manage Profiles…") { showingProfileLibrary = true }
+            } label: {
+                Text(appModel.currentProfile.name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(minWidth: 120, maxWidth: 190)
+            .accessibilityLabel("Active profile: \(appModel.currentProfile.name)")
+            .help("Switch the active EQ profile, reset to Flat, or import from AutoEQ.")
+
+            if appModel.currentProfile.isFactory {
+                Image(systemName: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help("Built-in factory preset")
+                    .accessibilityLabel("Built-in preset")
+            }
+
+            if isFactoryModified {
+                Button("Reset") {
+                    appModel.resetFactoryPreset(id: appModel.currentProfile.id)
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Restore this built-in preset to its shipped default")
+            }
+
+            bypassButton
+
+            Picker("A/B compare", selection: Binding(
+                get: { appModel.showingB },
+                set: { showB in if showB != appModel.showingB { appModel.swapAB() } }
+            )) {
+                Text("A").tag(false)
+                Text("B").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help("Compare two profiles by ear. Pick a profile while on A, "
+                  + "switch to B and pick another, then toggle A/B to compare.")
+        }
+    }
+
+    @ViewBuilder
+    private var bypassButton: some View {
+        let helpCopy = "Plays unprocessed system audio — no EQ, crossfeed, or gain trim. "
+            + "On voice/video calls over speakers, stop the engine to restore echo cancellation."
+        if appModel.isBypassed {
+            Button("Bypass") {
+                appModel.toggleBypass()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .fixedSize()
+            .help(helpCopy)
+            .accessibilityLabel("Bypass")
+            .accessibilityValue("On")
+        } else {
+            Button("Bypass") {
+                appModel.toggleBypass()
+            }
+            .buttonStyle(.bordered)
+            .fixedSize()
+            .help(helpCopy)
+            .accessibilityLabel("Bypass")
+            .accessibilityValue("Off")
+        }
+    }
+}
+
+/// Mandatory AutoEQ attribution (D-006) and optional profile notes directly
+/// above the graph. Renders nothing when a profile has neither.
+struct ProfileMetadataStrip: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        let attribution = appModel.currentProfile.sourceAttribution
+        let notes = appModel.currentProfile.notes
+        if attribution != nil || notes != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if let attribution {
+                    Label(attribution, systemImage: "person.text.rectangle")
+                        .font(.caption)
+                        .foregroundStyle(.primary.opacity(0.78))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(attribution)
+                }
+                if let notes {
+                    Text(notes)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(notes)
+                }
+            }
+        }
+    }
+}
+
+/// Right-hand controls of the graph header: master visualization switch, mode
+/// picker, and detached visualizer pop-out. Isolated from profile/gain state.
+struct VisualizerControlStrip: View {
+    @Environment(AppModel.self) private var appModel
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("visualizationStyle") private var styleRaw = VisualizationStyle.curve.rawValue
+
+    var body: some View {
+        @Bindable var model = appModel
+        let vizOn = model.visualizationsEnabled
+
+        HStack(spacing: 6) {
+            Toggle(isOn: $model.visualizationsEnabled) {
+                Image(systemName: vizOn ? "eye" : "eye.slash")
+            }
+            .toggleStyle(.button)
+            .accessibilityLabel(vizOn ? "Visualizations on" : "Visualizations off")
+            .help(vizOn
+                  ? "Turn off spectrum analysis and all visualizers to save CPU and battery. EQ audio is unaffected."
+                  : "Turn on spectrum analysis and visualizers.")
+
+            Picker("Visualization", selection: $styleRaw) {
+                ForEach(VisualizationStyle.menuCases) { option in
+                    Label(option.displayName, systemImage: option.systemImage).tag(option.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .disabled(!vizOn)
+            .help(vizOn ? "Choose how to visualize the playing audio" : "Enable visualizations to change mode")
+
+            Button {
+                openWindow(id: "visualizer")
+            } label: {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+            }
+            .disabled(!vizOn)
+            .accessibilityLabel("Pop out visualizer")
+            .help(vizOn
+                  ? "Open a detached visualizer window (supports fullscreen)"
+                  : "Enable visualizations to pop out the visualizer window")
+        }
+    }
+}
+
+/// Shared card surface for the 2-column footer modules.
+private struct FooterCard<Header: View, Content: View>: View {
+    let title: String
+    @ViewBuilder let headerTrailing: () -> Header
+    @ViewBuilder let content: () -> Content
+
+    init(
+        _ title: String,
+        @ViewBuilder headerTrailing: @escaping () -> Header = { EmptyView() },
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.headerTrailing = headerTrailing
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                headerTrailing()
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            Color(nsColor: .controlBackgroundColor).opacity(0.6),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+}
+
 /// Gain sliders in their own observation leaf so dragging preamp/output does
 /// not re-evaluate ContentView (profile chrome, visualizer host, band list).
 /// Both sliders use local `@State` while dragging (same pattern as crossfeed):
 /// live DSP + model during the gesture; preamp profile JSON commit once on release.
-/// Frequency Response spectrum stays fluid via SpectrumFeed (not MainActor Canvas).
 struct GainStagingPanel: View {
     @Environment(AppModel.self) private var appModel
     @State private var preamp: Double = 0
@@ -268,10 +417,11 @@ struct GainStagingPanel: View {
     @State private var isDraggingOutput = false
 
     var body: some View {
-        GroupBox("Gain Staging") {
+        FooterCard("Gain Staging") {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
                 GridRow {
-                    Text("Preamp (pre-EQ)")
+                    Text("Preamp")
+                        .font(.callout)
                         .gridColumnAlignment(.trailing)
                     Slider(
                         value: $preamp,
@@ -287,22 +437,24 @@ struct GainStagingPanel: View {
                         Text("Preamp")
                     }
                     .labelsHidden()
-                    .frame(minWidth: 160, maxWidth: 280)
+                    .frame(minWidth: 80, maxWidth: .infinity)
                     .accessibilityLabel("Preamp")
                     .accessibilityValue(String(format: "%+.1f decibels", preamp))
-                    .help("Gain applied before the EQ. Lower this to create headroom — "
+                    .help("Pre-EQ gain. Lower this to create headroom — "
                         + "AutoEQ profiles typically use a negative preamp to offset boosted bands. "
                         + "Saved with the active profile.")
                     .onChange(of: preamp) { _, newValue in
                         appModel.setPreamp(newValue, persist: false)
                     }
                     Text(String(format: "%+.1f dB", preamp))
+                        .font(.callout)
                         .monospacedDigit()
-                        .frame(width: 64, alignment: .trailing)
+                        .frame(width: 58, alignment: .trailing)
                         .accessibilityHidden(true)
                 }
                 GridRow {
-                    Text("Output Gain (master)")
+                    Text("Output")
+                        .font(.callout)
                         .gridColumnAlignment(.trailing)
                     Slider(
                         value: $outputGain,
@@ -318,7 +470,7 @@ struct GainStagingPanel: View {
                         Text("Output Gain")
                     }
                     .labelsHidden()
-                    .frame(minWidth: 160, maxWidth: 280)
+                    .frame(minWidth: 80, maxWidth: .infinity)
                     .accessibilityLabel("Output gain")
                     .accessibilityValue(String(format: "%+.1f decibels", outputGain))
                     .help("Master volume trim applied after the EQ, before the output device. "
@@ -327,22 +479,23 @@ struct GainStagingPanel: View {
                         appModel.setOutputGain(newValue)
                     }
                     Text(String(format: "%+.1f dB", outputGain))
+                        .font(.callout)
                         .monospacedDigit()
-                        .frame(width: 64, alignment: .trailing)
+                        .frame(width: 58, alignment: .trailing)
                         .accessibilityHidden(true)
                 }
                 GridRow {
-                    Text("Output level")
-                        .gridColumnAlignment(.trailing)
+                    Text("Level")
                         .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .gridColumnAlignment(.trailing)
                     OutputLevelMeter()
-                        .frame(minWidth: 160, maxWidth: 280)
+                        .frame(minWidth: 80, maxWidth: .infinity)
                         .frame(height: 9)
                     OutputClipBadge()
-                        .frame(width: 64, alignment: .trailing)
+                        .frame(width: 58, alignment: .trailing)
                 }
             }
-            .padding(4)
         }
         .onAppear {
             preamp = appModel.preampDB
@@ -475,54 +628,64 @@ struct CrossfeedPanel: View {
 
     var body: some View {
         let enabled = appModel.currentProfile.crossfeedEnabled
-        GroupBox("Crossfeed") {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: Binding(
-                    get: { appModel.currentProfile.crossfeedEnabled },
-                    set: { appModel.setCrossfeedEnabled($0) }
-                )) {
-                    Text("Enable crossfeed")
-                }
-                .help("Blends each channel's lower frequencies into the opposite ear, "
-                    + "like speakers in a room — pulls hard-panned mixes out of your head. "
-                    + "Highs keep full stereo separation. Saved per profile.")
-
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Amount")
-                            .gridColumnAlignment(.trailing)
-                            .foregroundStyle(enabled ? .primary : .secondary)
-                        Slider(
-                            value: $amount,
-                            in: 0...1,
-                            step: 0.01,
-                            onEditingChanged: { editing in
-                                isDragging = editing
-                                if !editing {
-                                    appModel.setCrossfeedAmount(amount, persist: true)
-                                }
-                            }
-                        )
-                        .labelsHidden()
-                        .frame(minWidth: 160, maxWidth: 280)
-                        .disabled(!enabled)
-                        .accessibilityLabel("Crossfeed amount")
-                        .accessibilityValue("\(Int((amount * 100).rounded())) percent")
-                        .help("Wider = more blend (more speaker-like). "
-                            + "The default sits at a natural, moderate position.")
-                        .onChange(of: amount) { _, newValue in
-                            // Live DSP only while dragging / scrubbing — no profile write.
-                            appModel.setCrossfeedAmount(newValue, persist: false)
-                        }
-                        Text("\(Int((amount * 100).rounded()))%")
-                            .monospacedDigit()
-                            .frame(width: 64, alignment: .trailing)
-                            .foregroundStyle(enabled ? .primary : .secondary)
-                            .accessibilityHidden(true)
-                    }
-                }
+        FooterCard("Crossfeed") {
+            Toggle(isOn: Binding(
+                get: { appModel.currentProfile.crossfeedEnabled },
+                set: { appModel.setCrossfeedEnabled($0) }
+            )) {
+                Text("Enable crossfeed")
             }
-            .padding(4)
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .labelsHidden()
+            .accessibilityLabel("Enable crossfeed")
+            .help("Blends each channel's lower frequencies into the opposite ear, "
+                + "like speakers in a room — pulls hard-panned mixes out of your head. "
+                + "Highs keep full stereo separation. Saved per profile.")
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Amount")
+                        .font(.callout)
+                        .foregroundStyle(enabled ? .primary : .secondary)
+                    Slider(
+                        value: $amount,
+                        in: 0...1,
+                        step: 0.01,
+                        onEditingChanged: { editing in
+                            isDragging = editing
+                            if !editing {
+                                appModel.setCrossfeedAmount(amount, persist: true)
+                            }
+                        }
+                    ) {
+                        Text("Crossfeed Amount")
+                    }
+                    .labelsHidden()
+                    .frame(minWidth: 60, maxWidth: .infinity)
+                    .disabled(!enabled)
+                    .accessibilityLabel("Crossfeed amount")
+                    .accessibilityValue("\(Int((amount * 100).rounded())) percent")
+                    .help(enabled
+                          ? "Wider = more blend (more speaker-like). The default sits at a natural, moderate position."
+                          : "Enable crossfeed above to adjust stereo blend amount.")
+                    .onChange(of: amount) { _, newValue in
+                        // Live DSP only while dragging / scrubbing — no profile write.
+                        appModel.setCrossfeedAmount(newValue, persist: false)
+                    }
+                    Text("\(Int((amount * 100).rounded()))%")
+                        .font(.callout)
+                        .monospacedDigit()
+                        .frame(width: 38, alignment: .trailing)
+                        .foregroundStyle(enabled ? .primary : .secondary)
+                        .accessibilityHidden(true)
+                }
+
+                Text("Speaker-like stereo blend for headphones")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(2)
+            }
         }
         .onAppear { amount = appModel.currentProfile.crossfeedAmount }
         .onChange(of: appModel.currentProfile.id) { _, _ in
@@ -534,71 +697,28 @@ struct CrossfeedPanel: View {
     }
 }
 
-/// Frequency-response header + graph stack, observation-isolated (the same
-/// lesson as SpectrumSection, see AUDIO_PATH.md): Pre/Post/Legend toggles and
-/// 20 Hz spectrum updates re-render only this subtree — never the band list,
-/// gain sliders, or engine panel above it.
+/// Frequency-response & visualizer canvas host, observation-isolated so
+/// visualization mode switches re-render only this subtree — never the band
+/// list, gain sliders, or toolbar.
 struct FrequencyPane: View {
     @Binding var selectedBandID: UUID?
-    // Reads only `isProcessing` (changes rarely) — not the level arrays — so the
-    // 20 Hz spectrum updates still re-render only the leaf renderer, never this
-    // whole pane. (See AUDIO_PATH.md on observation isolation.)
     @Environment(AppModel.self) private var appModel
-    @Environment(\.openWindow) private var openWindow
     @AppStorage("visualizationStyle") private var styleRaw = VisualizationStyle.curve.rawValue
 
     var body: some View {
-        @Bindable var model = appModel
         let style = VisualizationStyle.resolved(styleRaw)
-        let vizOn = model.visualizationsEnabled
+        let vizOn = appModel.visualizationsEnabled
 
-        VStack(spacing: 12) {
-            // Mode title lives only in the picker; no duplicate headline.
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Toggle(isOn: $model.visualizationsEnabled) {
-                    Image(systemName: vizOn ? "eye" : "eye.slash")
-                }
-                .toggleStyle(.button)
-                .accessibilityLabel(vizOn ? "Visualizations on" : "Visualizations off")
-                .help(vizOn
-                      ? "Turn off spectrum analysis and all visualizers to save CPU and battery. EQ audio is unaffected."
-                      : "Turn on spectrum analysis and visualizers.")
-
-                Picker("Visualization", selection: $styleRaw) {
-                    ForEach(VisualizationStyle.menuCases) { option in
-                        Label(option.displayName, systemImage: option.systemImage).tag(option.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(!vizOn)
-                .help("Choose how to visualize the playing audio")
-
-                Button {
-                    openWindow(id: "visualizer")
-                } label: {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                }
-                .disabled(!vizOn)
-                .accessibilityLabel("Pop out visualizer")
-                .help("Open a detached visualizer window (supports fullscreen)")
+        content(for: style, visualizationsEnabled: vizOn)
+            .frame(minHeight: 280, maxHeight: .infinity)
+            // Visibility only requests analysis; AppModel also requires
+            // visualizationsEnabled (master battery/CPU switch).
+            .onAppear {
+                migrateHiddenVisualizationStyle()
+                appModel.spectrumViewVisible = true
             }
-            .padding(.horizontal)
-
-            content(for: style, visualizationsEnabled: vizOn)
-                .frame(minHeight: 260)
-                .padding(.horizontal)
-        }
-        // Visibility only requests analysis; AppModel also requires
-        // visualizationsEnabled (master battery/CPU switch).
-        .onAppear {
-            migrateHiddenVisualizationStyle()
-            appModel.spectrumViewVisible = true
-        }
-        .onDisappear { appModel.spectrumViewVisible = false }
-        .onChange(of: styleRaw) { _, _ in migrateHiddenVisualizationStyle() }
+            .onDisappear { appModel.spectrumViewVisible = false }
+            .onChange(of: styleRaw) { _, _ in migrateHiddenVisualizationStyle() }
     }
 
     /// If AppStorage still points at a tucked-away style, snap to bars.
@@ -612,7 +732,6 @@ struct FrequencyPane: View {
     private func content(for style: VisualizationStyle, visualizationsEnabled: Bool) -> some View {
         if !visualizationsEnabled {
             // EQ editor only — no spectrum overlay, no display-link visualizers.
-            // No on-graph caption: it collided with the frequency zone strip.
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color(nsColor: .controlBackgroundColor))
@@ -687,6 +806,7 @@ struct BandListEditor: View {
 
     @ViewBuilder
     private func row(index: Int, band: EQBand) -> some View {
+        let gainUnused = band.type == .lowPass || band.type == .highPass || band.type == .notch
         HStack(spacing: 6) {
             // Units live in the column header row above the list — inline unit
             // labels wrapped vertically at this width and read as clutter.
@@ -714,7 +834,8 @@ struct BandListEditor: View {
                 width: 48,
                 accessibilityLabel: "Band \(index + 1) gain in decibels"
             )
-            .disabled(band.type == .lowPass || band.type == .highPass || band.type == .notch)
+            .disabled(gainUnused)
+            .help(gainUnused ? "\(band.type.displayName) filters don't use gain" : "Band gain in dB")
 
             bandNumericField(
                 "Q",
@@ -805,139 +926,5 @@ struct SpectrumSection: View {
         // Analysis enable/disable is owned by the enclosing FrequencyPane so it
         // stays on across visualization-mode switches (this view unmounts when
         // a non-curve mode is selected).
-    }
-}
-
-/// Engine controls: start/stop/reset lifecycle, output device selection, and
-/// permission/error guidance.
-struct AudioEnginePanel: View {
-    @Environment(AppModel.self) private var appModel
-
-    var body: some View {
-        @Bindable var model = appModel
-
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(stateColor)
-                        .frame(width: 10, height: 10)
-                    Text(appModel.engineState.description)
-                        .font(.subheadline)
-                        .lineLimit(1)
-
-                    Image(systemName: "speaker.wave.2")
-                        .foregroundStyle(.secondary)
-                        .help("Output device")
-                        .accessibilityHidden(true)
-                    Picker("Output Device", selection: $model.selectedOutputUID) {
-                        Text("System Default").tag(String?.none)
-                        ForEach(appModel.outputDevices) { device in
-                            Text(device.name).tag(Optional(device.uid))
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel("Output device")
-                    // Value only (the inline "Output Device" label ate the width and
-                    // collapsed the value); the speaker icon conveys the purpose. Sizes
-                    // to the device name and compresses gracefully on a narrow window.
-                    .frame(minWidth: 110, maxWidth: 260)
-
-                    Spacer()
-
-                    Button(startStopTitle) {
-                        appModel.toggleEngine()
-                    }
-                    .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .fixedSize()   // never truncate the primary action; the picker absorbs compression
-                    .disabled(isStarting)
-                    Button {
-                        appModel.resetAudioEngine()
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                    }
-                    .help("Reset the audio engine — full teardown and rebuild of the capture path. Use if audio gets into a bad state.")
-                    .accessibilityLabel("Reset audio engine")
-                    .disabled(!appModel.isProcessing)
-                }
-
-                if case .starting = appModel.engineState {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Starting… If this hangs, macOS is often waiting on or blocking "
-                            + "System Audio Recording permission (especially after a rebuild). "
-                            + "A timeout is reported after about 10 seconds.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button("Open Privacy Settings") {
-                            appModel.openPrivacySettings()
-                        }
-                    }
-                } else if case .failed(let reason) = appModel.engineState {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(reason)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if looksLikePermissionFailure(reason) {
-                            Text("Tip: after a Debug rebuild the system sometimes keeps a stale "
-                                + "permission entry. Open Privacy Settings, toggle SonarForge off/on, "
-                                + "or run: tccutil reset All com.sonarforge.SonarForge — then relaunch.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        HStack {
-                            Button("Open Privacy Settings") {
-                                appModel.openPrivacySettings()
-                            }
-                            Button("Retry") {
-                                appModel.startEngine()
-                            }
-                            Button("Troubleshooting…") {
-                                appModel.showingTroubleshooting = true
-                            }
-                        }
-                    }
-                } else if !appModel.isProcessing {
-                    Text("Start the engine while playing audio in another app. macOS will ask for "
-                        + "System Audio Recording permission on first start. If you hear silence "
-                        + "afterwards, check Privacy & Security and retry.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(4)
-        } label: {
-            Label("Audio Engine", systemImage: "waveform.badge.mic")
-        }
-    }
-
-    private var isStarting: Bool {
-        if case .starting = appModel.engineState { return true }
-        return false
-    }
-
-    private var startStopTitle: String {
-        if appModel.isProcessing { return "Stop Engine" }
-        if isStarting { return "Starting…" }
-        return "Start Engine"
-    }
-
-    private func looksLikePermissionFailure(_ reason: String) -> Bool {
-        let lower = reason.lowercased()
-        return lower.contains("permission")
-            || lower.contains("timed out")
-            || lower.contains("tccutil")
-            || lower.contains("screen")
-            || lower.contains("recording")
-    }
-
-    private var stateColor: Color {
-        switch appModel.engineState {
-        case .idle:     .gray
-        case .starting: .yellow
-        case .running:  .green
-        case .failed:   .red
-        }
     }
 }

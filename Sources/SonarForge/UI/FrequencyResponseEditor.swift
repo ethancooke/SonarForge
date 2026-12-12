@@ -134,21 +134,36 @@ struct FrequencyGraphCanvas: View {
     private static var curveFrequencies: [Double] { FrequencyResponseEditor.curveFrequencies }
 
     var body: some View {
+        // Read once per body pass: toggling Bypass re-renders the editor (rare,
+        // user-driven) — never at spectrum rate.
+        let bypassed = appModel.isBypassed
+
         GeometryReader { geometry in
             let size = geometry.size
 
             ZStack {
                 Canvas { context, size in
                     drawGrid(in: &context, size: size)
+                    // Bypass on: footprints are configured, not audible — fade them.
+                    var footprints = context
+                    footprints.opacity = bypassed ? 0.35 : 1
                     for bandCurve in bandCurves {
                         drawBandFootprint(bandCurve.response, color: bandCurve.color,
-                                          emphasized: bandCurve.selected, in: &context, size: size)
+                                          emphasized: bandCurve.selected, in: &footprints, size: size)
                     }
-                    drawTotalCurve(response: response, in: &context, size: size)
+                    drawTotalCurve(response: response, bypassed: bypassed, in: &context, size: size)
+                    drawAxisLabels(in: &context, size: size)
                 }
 
                 ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
-                    handle(for: band, at: index, in: size)
+                    handle(for: band, at: index, in: size, dimmed: bypassed)
+                }
+
+                if bypassed {
+                    BypassedGraphBadge()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(6)
+                        .allowsHitTesting(false)
                 }
 
                 // Live teaching badge for the focused handle (select or hover).
@@ -222,8 +237,6 @@ struct FrequencyGraphCanvas: View {
         zero.move(to: CGPoint(x: 0, y: zeroY))
         zero.addLine(to: CGPoint(x: size.width, y: zeroY))
         context.stroke(zero, with: .color(.secondary.opacity(0.35)), lineWidth: 1)
-
-        drawAxisLabels(in: &context, size: size)
     }
 
     /// Frequency labels along the bottom, dB (EQ gain) labels on the left.
@@ -245,8 +258,19 @@ struct FrequencyGraphCanvas: View {
             let label = db == 0 ? "0 dB" : String(format: "%+.0f", db)
             let text = context.resolve(Text(label).font(labelFont).foregroundStyle(.secondary))
             let textSize = text.measure(in: size)
-            context.draw(text, at: CGPoint(x: textSize.width / 2 + 4,
-                                           y: y(forDB: db, height: size.height) - textSize.height / 2 - 2))
+            let center = CGPoint(x: textSize.width / 2 + 5,
+                                 y: y(forDB: db, height: size.height) - textSize.height / 2 - 2)
+            let pill = CGRect(
+                x: center.x - textSize.width / 2 - 3,
+                y: center.y - textSize.height / 2 - 1,
+                width: textSize.width + 6,
+                height: textSize.height + 2
+            )
+            context.fill(
+                Path(roundedRect: pill, cornerRadius: 3),
+                with: .color(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+            )
+            context.draw(text, at: center)
         }
     }
 
@@ -276,7 +300,19 @@ struct FrequencyGraphCanvas: View {
 
     /// The summed response — the "what you actually hear" curve — drawn neutral
     /// and bold on top of the colored band footprints.
-    private func drawTotalCurve(response: [Double], in context: inout GraphicsContext, size: CGSize) {
+    ///
+    /// When bypassed, what you hear is *flat* (bit-exact pass-through), so the
+    /// bold line moves to 0 dB in the Bypass orange and the configured curve is
+    /// demoted to a thin dashed ghost — still editable, visibly not applied.
+    private func drawTotalCurve(response: [Double], bypassed: Bool,
+                                in context: inout GraphicsContext, size: CGSize) {
+        if bypassed {
+            var flat = Path()
+            let zeroY = y(forDB: 0, height: size.height)
+            flat.move(to: CGPoint(x: 0, y: zeroY))
+            flat.addLine(to: CGPoint(x: size.width, y: zeroY))
+            context.stroke(flat, with: .color(.orange.opacity(0.85)), lineWidth: 2)
+        }
         guard !response.isEmpty else { return }
 
         var curve = Path()
@@ -285,14 +321,19 @@ struct FrequencyGraphCanvas: View {
                                 y: y(forDB: response[i], height: size.height))
             if i == 0 { curve.move(to: point) } else { curve.addLine(to: point) }
         }
-        context.stroke(curve, with: .color(.primary.opacity(0.85)),
-                       style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        if bypassed {
+            context.stroke(curve, with: .color(.primary.opacity(0.4)),
+                           style: StrokeStyle(lineWidth: 1.5, lineJoin: .round, dash: [5, 4]))
+        } else {
+            context.stroke(curve, with: .color(.primary.opacity(0.85)),
+                           style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        }
     }
 
     // MARK: - Handles
 
     @ViewBuilder
-    private func handle(for band: EQBand, at index: Int, in size: CGSize) -> some View {
+    private func handle(for band: EQBand, at index: Int, in size: CGSize, dimmed: Bool) -> some View {
         let isSelected = band.id == selectedBandID
         let color = BandPalette.color(forFrequency: band.frequency)
         let position = CGPoint(x: x(forFrequency: band.frequency, width: size.width),
@@ -309,6 +350,7 @@ struct FrequencyGraphCanvas: View {
             .fill(isSelected ? color : Color(nsColor: .controlBackgroundColor))
             .stroke(color, lineWidth: 2)
             .frame(width: isSelected ? 16 : 12, height: isSelected ? 16 : 12)
+            .opacity(dimmed && !isSelected ? 0.55 : 1)
             .contentShape(Circle())
             .onHover { inside in
                 if inside {
@@ -387,5 +429,17 @@ struct FrequencyGraphCanvas: View {
         if let added = appModel.addBand(band) {
             selectedBandID = added.id
         }
+    }
+}
+
+/// Corner label stating that the drawn EQ is configured but not applied.
+private struct BypassedGraphBadge: View {
+    var body: some View {
+        Label("Bypassed — EQ not applied", systemImage: "power")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(.orange.opacity(0.12), in: Capsule())
     }
 }

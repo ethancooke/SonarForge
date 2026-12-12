@@ -302,4 +302,5 @@ private final class EditorMockAudioEngine: AudioEngineProtocol {
     func latestOutputPeakLinear() -> Float { 0 }
     func outputClipLatched() -> Bool { false }
     func clearOutputClipLatch() {}
+    func inputActivity() -> AudioInputActivity { AudioInputActivity(renderCycles: 0, signalCycles: 0) }
 }

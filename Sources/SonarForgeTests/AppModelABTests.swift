@@ -135,4 +135,5 @@ private final class MockAudioEngine: AudioEngineProtocol {
     func latestOutputPeakLinear() -> Float { mockPeak }
     func outputClipLatched() -> Bool { mockClip }
     func clearOutputClipLatch() { mockClip = false }
+    func inputActivity() -> AudioInputActivity { AudioInputActivity(renderCycles: 0, signalCycles: 0) }
 }

@@ -97,7 +97,12 @@ struct MenuBarContent: View {
 
     private var statusText: String {
         switch appModel.engineState {
-        case .running: appModel.isBypassed ? "Bypassed" : "Active"
+        case .running:
+            switch appModel.inputSignalStatus {
+            case .neverReceived: "No Input"
+            case .stalled:       "Not Processing"
+            default:             appModel.isBypassed ? "Bypassed" : "Active"
+            }
         case .idle:     "Off"
         case .starting: "Starting…"
         case .failed:   "Error"
@@ -106,7 +111,8 @@ struct MenuBarContent: View {
 
     private var statusColor: Color {
         switch appModel.engineState {
-        case .running: appModel.isBypassed ? .orange : .green
+        case .running:
+            appModel.inputSignalStatus.isRunningWarning ? .yellow : (appModel.isBypassed ? .orange : .green)
         case .idle:     .secondary
         case .starting: .yellow
         case .failed:   .red

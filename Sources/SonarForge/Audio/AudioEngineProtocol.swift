@@ -18,6 +18,22 @@ public enum AudioEngineState: Equatable, Sendable {
     }
 }
 
+/// Render-thread liveness counters (monotonic, wrapping). Consumers compare
+/// successive snapshots: only *changes* are meaningful, never absolute values.
+public struct AudioInputActivity: Equatable, Sendable {
+    /// Advances on every realtime IO cycle — stops if the HAL stops calling us.
+    public var renderCycles: UInt64
+    /// Advances on every IO cycle whose captured input held any non-zero sample.
+    /// A denied System Audio Recording tap delivers exact digital zeros, so this
+    /// never advancing while `renderCycles` does is the "running but deaf" signature.
+    public var signalCycles: UInt64
+
+    public init(renderCycles: UInt64, signalCycles: UInt64) {
+        self.renderCycles = renderCycles
+        self.signalCycles = signalCycles
+    }
+}
+
 /// Narrow boundary between the UI layer and the real-time audio engine (see DECISIONS.md D-004).
 /// The engine has no SwiftUI/AppKit dependencies; the UI talks to it only through this protocol.
 ///
@@ -66,4 +82,9 @@ public protocol AudioEngineProtocol: AnyObject {
     func outputClipLatched() -> Bool
     /// Clears the sticky digital-clip latch (UI calls after acknowledging / holding).
     func clearOutputClipLatch()
+
+    // MARK: - Input liveness
+
+    /// Current render/input liveness counters (cheap relaxed atomic loads).
+    func inputActivity() -> AudioInputActivity
 }

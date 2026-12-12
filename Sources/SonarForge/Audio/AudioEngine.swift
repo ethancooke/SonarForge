@@ -106,6 +106,10 @@ final class SonarForgeAudioEngine: AudioEngineProtocol {
         let outputPeakBits = ManagedAtomic<UInt32>(Float(0).bitPattern)
         /// Sticky: any sample |x| ≥ 1.0 since last UI clear.
         let outputClipLatched = ManagedAtomic<Bool>(false)
+        /// Liveness: incremented every IO cycle (see `AudioInputActivity`).
+        let renderCycles = ManagedAtomic<UInt64>(0)
+        /// Liveness: incremented every IO cycle whose input held a non-zero sample.
+        let inputSignalCycles = ManagedAtomic<UInt64>(0)
     }
     private let renderContext = RenderContext()
 
@@ -153,6 +157,12 @@ final class SonarForgeAudioEngine: AudioEngineProtocol {
 
     func clearOutputClipLatch() {
         renderContext.outputClipLatched.store(false, ordering: .relaxed)
+    }
+
+    func inputActivity() -> AudioInputActivity {
+        AudioInputActivity(
+            renderCycles: renderContext.renderCycles.load(ordering: .relaxed),
+            signalCycles: renderContext.inputSignalCycles.load(ordering: .relaxed))
     }
 
     /// Gain controls are clamped to a sane range; the UI exposes ±12 dB (see D-009).
@@ -444,6 +454,11 @@ final class SonarForgeAudioEngine: AudioEngineProtocol {
             let inABL = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInputData))
             let outABL = UnsafeMutableAudioBufferListPointer(outOutputData)
 
+            // Liveness (UI "no input" detection): count cycles, and cycles that
+            // actually carried signal. Measured on the raw tap input so EQ/gain
+            // state can never fake or mask it.
+            Self.publishInputActivity(context: context, inABL: inABL)
+
             // Zero all output buffers first: covers missing input, channel-count
             // mismatches, and guarantees we never send stale memory to the hardware.
             for i in 0..<outABL.count {
@@ -564,6 +579,27 @@ final class SonarForgeAudioEngine: AudioEngineProtocol {
             // Digital sample-peak of the buffer we hand to Core Audio (always on,
             // independent of spectrum). 1.0 linear = 0 dBFS full scale.
             Self.publishOutputPeak(context: context, outABL: outABL, bytesPerSample: bytesPerSample)
+        }
+    }
+
+    /// Bumps the liveness counters. RT-safe: lock-free atomics + vDSP, no
+    /// allocations. Kept above `publishOutputPeak` so the realtime invariant
+    /// test (which scans `makeIOBlock` up to that function) covers it too.
+    private static func publishInputActivity(
+        context: RenderContext,
+        inABL: UnsafeMutableAudioBufferListPointer
+    ) {
+        context.renderCycles.wrappingIncrement(ordering: .relaxed)
+        for i in 0..<inABL.count {
+            guard let data = inABL[i].mData else { continue }
+            let count = Int(inABL[i].mDataByteSize) / MemoryLayout<Float32>.size
+            guard count > 0 else { continue }
+            var bufferPeak: Float = 0
+            vDSP_maxmgv(data.assumingMemoryBound(to: Float32.self), 1, &bufferPeak, vDSP_Length(count))
+            if bufferPeak > 0 {
+                context.inputSignalCycles.wrappingIncrement(ordering: .relaxed)
+                return
+            }
         }
     }
 
